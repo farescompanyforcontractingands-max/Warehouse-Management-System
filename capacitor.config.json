@@ -1,0 +1,10 @@
+{
+  "appId": "com.totalenergies.benbanwms",
+  "appName": "Benban WMS",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true
+  }
+}
