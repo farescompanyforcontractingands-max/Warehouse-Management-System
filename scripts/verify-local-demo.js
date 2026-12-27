@@ -15,14 +15,17 @@ for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
 assert.ok(checked > 0, 'No inline JavaScript blocks were checked');
 
  // Exercise the actual PIN hash implementation from the app.
-const hashStart = html.indexOf('function sha256(str){');
+const hashStart = html.indexOf('function legacySha256(str){');
 const hashEnd = html.indexOf('const rnd=', hashStart);
 assert.ok(hashStart >= 0 && hashEnd > hashStart, 'PIN hashing implementation is missing');
-const auth = new Function(html.slice(hashStart, hashEnd) + '; return { sha256, hashPin };')();
+const auth = new Function(html.slice(hashStart, hashEnd) + '; return { sha256, hashPin, legacyHashPin, pinMatches };')();
 assert.equal(auth.sha256('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', 'SHA-256 implementation failed its known test vector');
 assert.equal(auth.hashPin('1234', 'salt'), auth.hashPin('1234', 'salt'), 'Same PIN and salt must hash consistently');
 assert.notEqual(auth.hashPin('1234', 'salt'), auth.hashPin('1235', 'salt'), 'Different PINs must produce different hashes');
 assert.notEqual(auth.hashPin('1234', 'saltA'), auth.hashPin('1234', 'saltB'), 'Different salts must produce different hashes');
+assert.equal(auth.pinMatches('1234', { salt: 'salt', h: auth.legacyHashPin('1234', 'salt') }), true, 'Legacy local PINs must remain usable');
+assert.equal(auth.pinMatches('1234', { salt: 'salt', h: auth.hashPin('1234', 'salt') }), true, 'Corrected local PINs must authenticate');
+assert.equal(auth.pinMatches('1235', { salt: 'salt', h: auth.hashPin('1234', 'salt') }), false, 'Wrong PIN must be rejected');
 
 // Recalculate the isolated demo stock using the app's movement signs.
 const baseTag = html.match(/<script\b[^>]*\bid=["']base["'][^>]*>([\s\S]*?)<\/script>/i);
