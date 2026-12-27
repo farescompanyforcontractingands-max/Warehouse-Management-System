@@ -1,6 +1,7 @@
 <!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0f6b5c"><link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><style>body{margin:0}[hidden]{display:none!important}</style><script>
 (function(){
 const K='bb-api';let cfg={};try{cfg=JSON.parse(localStorage.getItem(K)||'{}')}catch(e){}
+window.__BB_API_CONFIGURED=!!(cfg.u&&cfg.k);
 function setup(msg){
   const o=document.createElement('div');o.style.cssText='position:fixed;inset:0;z-index:99999;background:#0f6b5c;display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,sans-serif;direction:rtl';
   o.innerHTML='<form style="background:#fff;color:#111;border-radius:14px;padding:20px;max-width:420px;width:100%;display:grid;gap:10px"><h2 style="margin:0">ربط التطبيق بالشيت</h2><p style="margin:0;color:#555;font-size:14px">'+(msg||'الصقي رابط الـ Web App (ينتهي بـ /exec) والمفتاح السري اللي طلع من makeKey')+'</p><input name=u placeholder="رابط Web App" style="padding:10px;font-size:16px;direction:ltr" required><input name=k placeholder="المفتاح السري" style="padding:10px;font-size:16px;direction:ltr" required><button style="padding:12px;font-size:16px;background:#0f6b5c;color:#fff;border:0;border-radius:8px">حفظ وفتح</button></form>';
@@ -12565,7 +12566,7 @@ dir();
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>Number(v)||0,fmt=v=>num(v).toLocaleString('en-US',{maximumFractionDigits:2});
-const BASE=JSON.parse($('#base').textContent),GS=window.google?.script?.run,WH=['ABESO','AESO'],LEAD=2;
+const BASE=JSON.parse($('#base').textContent),GS=!!window.__BB_API_CONFIGURED&&!!window.google?.script?.run,WH=['ABESO','AESO'],LEAD=2;
 const TYPES={'Issue':['صرف',-1],'Receipt':['استلام بضاعة',1],'Shipment Receipt':['استلام شحنة',1],'Transfer':['تحويل بين المخزنين',0],'Transfer Out':['تحويل صادر',-1],'Transfer In':['تحويل وارد',1],'Return to Stock':['إرجاع سليم للمخزن',1],'Damaged Return':['إرجاع تالف',0],'Return for Inspection':['إرجاع للفحص',0],'Release from Inspection':['خروج من الفحص',1],'Return for Repair':['إرجاع للإصلاح',0],'Return from Repair':['عودة من الإصلاح',1],'Damaged Disposal':['إعدام / تدوير تالف',0],'Stock Adjustment (+)':['تسوية جرد بالزيادة',1],'Stock Adjustment (-)':['تسوية جرد بالعجز',-1]};
 const tname=t=>TYPES[t]?.[0]||String(t??'').replace(/[<>&"']/g,'');
 const CONDS=['New / Unused','Used & Working','Under Inspection','Under Repair','Damaged'];
@@ -12625,7 +12626,7 @@ const persist=()=>{try{localStorage.setItem('bb-data',JSON.stringify(extra));ret
 let chain=Promise.resolve();
 const call=(fn,args=[])=>new Promise((ok,no)=>google.script.run.withSuccessHandler(ok).withFailureHandler(no)[fn](...args));
 function apply(d){setBrand(d.brand);OPEN=d.opening;DEFMIN=d.defmin;baseItems=d.items;baseTx=[];hist=d.hist.map(h=>({...h,date:hd(h.date,h.month)}));pastSheet=(d.past||[]).map(h=>({...h,hist:true,past:true}));BASE.people=d.people;extra={tx:d.tx,parts:[],tools:d.tools,cust:d.cust||[]};compute()}
-const fail=e=>{toast('لم يتم الحفظ أو القراءة: '+String(e?.message||e).slice(0,150));return false};
+const fail=e=>{toast('لم يتم الحفظ أو القراءة: '+String(e?.message||e).slice(0,150));if(GS){ready=true;setTimeout(()=>changed(),0)}return false};
 function sheetOp(fn,args){if(window.BBU&&!BBU.can(fn==='saveBrand'?'admin':'write')){toast('صلاحيتك لا تسمح بالتعديل');return Promise.resolve(false)}const p=chain.then(()=>call(fn,args)).then(d=>{apply(d);return true},fail);chain=p.catch(()=>{});return p}
 function write(col,id,doc){
   if(window.BBU&&!BBU.can('write')){toast('صلاحيتك لا تسمح بالتعديل');return Promise.resolve(false)}
