@@ -63,4 +63,55 @@ assert.match(html, /يلزم توقيع المستودع وفريق الكهرب
 assert.match(html, /Damaged Return.*Damaged/s, 'Damaged-return condition guard is missing');
 assert.match(html, /Under Inspection/, 'Inspection condition handling is missing');
 
+
+ // Execute the app's actual compute() against demo and isolated movement fixtures.
+const typesStart = html.indexOf('const TYPES=');
+const typesEnd = html.indexOf(';\\nconst tname=', typesStart);
+assert.ok(typesStart >= 0 && typesEnd > typesStart, 'Movement type rules are missing');
+const TYPES = new Function('return (' + html.slice(typesStart + 'const TYPES='.length, typesEnd) + ')')();
+const computeStart = html.indexOf('function compute(){');
+const computeEnd = html.indexOf('\\nconst av=', computeStart);
+assert.ok(computeStart >= 0 && computeEnd > computeStart, 'Stock computation function is missing');
+const computeSource = html.slice(computeStart, computeEnd);
+const runCompute = (items, tx, opening = {}, histories = []) => {
+  const args = [
+    items, { tx, parts: [] }, ['ABESO','AESO'], TYPES, [], histories, [], [], opening,
+    value => Number(value) || 0
+  ];
+  return new Function('baseItems','extra','WH','TYPES','baseTx','hist','pastSheet','pastDocs','OPEN','num',
+    'let ITEMS=[],BY={},TX=[],PAST=[],ST={}; ' + computeSource + '; compute(); return {ST,ITEMS,BY,TX};'
+  )(...args);
+};
+const demoItems = base.items.map(([id,code,name,unit,nu,locA,locB,min,openA,openB]) =>
+  ({id,code,name,unit,nu,locA,locB,min,openA,openB}));
+const demoHist = (base.hist || []).map(([wh,month,date,type,item,qty,serial,loc,ref]) => ({wh,date,type,item,qty,serial,loc,ref}));
+const actualDemo = runCompute(demoItems, [], base.opening || {}, demoHist);
+const actualTotals = { ABESO: 0, AESO: 0 };
+for (const item of demoItems) for (const wh of ['ABESO','AESO']) actualTotals[wh] += actualDemo.ST[item.id+'|'+wh].av;
+assert.deepEqual(actualTotals, {ABESO:25,AESO:21}, 'The app compute() does not produce the expected demo balances');
+
+const fixture = (moves) => runCompute([{id:'T1',openA:100,openB:100}], moves.map((m,i)=>({id:'m'+i,item:'T1',wh:m.wh||'ABESO',type:m.type,qty:m.qty||3,xref:m.xref||'',date:'2026-12-27',at:i})));
+for (const [type,sign] of Object.entries({
+  Issue:-1, Receipt:1, 'Shipment Receipt':1, 'Transfer Out':-1, 'Transfer In':1,
+  Transfer:0, 'Return to Stock':1, 'Damaged Return':0, 'Return for Inspection':0,
+  'Release from Inspection':1, 'Return for Repair':0, 'Return from Repair':1,
+  'Damaged Disposal':0, 'Stock Adjustment (+)':1, 'Stock Adjustment (-)':-1
+})) {
+  assert.ok(TYPES[type], 'Unknown movement type in test: '+type);
+  const state=fixture([{type}]).ST['T1|ABESO'];
+  assert.equal(state.av,100+sign*3,'Wrong available balance for '+type);
+}
+const transfer=fixture([{type:'Transfer Out',wh:'ABESO',xref:'X1'},{type:'Transfer In',wh:'AESO',xref:'X1'}]);
+assert.equal(transfer.ST['T1|ABESO'].av,97,'Transfer source balance is wrong');
+assert.equal(transfer.ST['T1|AESO'].av,103,'Transfer destination balance is wrong');
+assert.equal(transfer.ST['T1|ABESO'].av+transfer.ST['T1|AESO'].av,200,'Transfer changed total stock');
+
+const holds=fixture([
+  {type:'Damaged Return'}, {type:'Return for Inspection'}, {type:'Return for Repair'}
+]).ST['T1|ABESO'];
+assert.equal(holds.av,100,'Damaged/inspection/repair stock must not increase available');
+assert.equal(holds.dam,3,'Damaged stock bucket is wrong');
+assert.equal(holds.insp,3,'Inspection stock bucket is wrong');
+assert.equal(holds.rep,3,'Repair stock bucket is wrong');
+
 console.log('PASS: ' + checked + ' inline JavaScript blocks parse; demo stock = ABESO 25 + AESO 21 = 46; movement guards are present.');
