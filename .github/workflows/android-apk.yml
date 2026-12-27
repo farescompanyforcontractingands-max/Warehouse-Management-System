@@ -22,6 +22,9 @@ jobs:
         with:
           node-version: 20
 
+      - name: Validate inline JavaScript and local stock scenarios
+        run: node scripts/verify-local-demo.js
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
