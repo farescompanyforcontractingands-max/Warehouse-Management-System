@@ -13380,7 +13380,8 @@ function gate(){const show=!known||(need()&&!me);if(!show){gateEl?.remove();gate
 function go0(){document.dispatchEvent(new Event('bbp-login'))}
 /* ---- overlays ---- */
 function ov(html,onSubmit){const o=document.createElement('div');o.className='bbu-gate bbu-ov';o.innerHTML='<form class="bbu-box">'+html+'<div id="bbuE" style="color:var(--bad);font-weight:700;min-height:1.4em"></div><div class="row"><button class="btn pri">حفظ</button><button type="button" class="btn" data-c="1">إلغاء</button></div></form>';document.body.appendChild(o);const f=o.querySelector('form');o.addEventListener('click',e=>{if(e.target===o||e.target.dataset.c)o.remove()});f.onsubmit=async e=>{e.preventDefault();const m=await onSubmit(f);if(m)o.querySelector('#bbuE').textContent=m;else o.remove()};f.querySelector('input')?.focus();return o}
-const okPin=p=>/^\d{4,12}$/.test(p);
+const normPin=p=>String(p??'').replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)>1775?d.charCodeAt(0)-1776:d.charCodeAt(0)-1632));
+const okPin=p=>/^[0-9]{4,12}$/.test(normPin(p));
 async function saveUsers(list){const s=JSON.stringify(list.map(({id,name,role,salt,h})=>({id,name,role,salt,h})));try{const ok=await window.BBH.saveUsers(s);if(!ok)return false}catch(e){return false}checkSession();return true}
 function openMe(){if(!me)return;
   const o=document.createElement('div');o.className='bbu-gate bbu-ov';o.innerHTML=`<div class="bbu-box"><h2 style="margin:0">${esc(me.name)}</h2><div class="mut">${ROLES[me.role]}</div><button class="btn" data-a="pin">تغيير الرقم السري</button><button class="btn bad" data-a="out">تسجيل خروج</button><button class="btn" data-a="x">إغلاق</button></div>`;document.body.appendChild(o);
@@ -13395,8 +13396,8 @@ function inner(){
 <p class="mut">ملاحظة: الدخول بالرقم السري بيمنع الاستخدام العادي من الشاشة، لكنه مش بديل لتأمين الشيت نفسه. شاركي الشيت مع الناس اللي محتاجاه بس، وفي نسخة التطبيق المثبّت المفتاح السري بيحمي الشيت. لو نسيتي رقم المدير: امسحي الخلية E1 في تاب App_Branding (نسخة الشيت)، أو امسحي بيانات الموقع من المتصفح (النسخة المحلية).</p>`}
 function redraw(){const e=$('#users');if(e)e.innerHTML=inner()}
 document.addEventListener('submit',async e=>{const f=e.target;if(f.id!=='uAdmin'&&f.id!=='uAdd')return;e.preventDefault();const err=$('#uErr');err.textContent='';
-  const n=f.n.value.trim(),p=f.p.value;if(!n)return err.textContent='اكتبي الاسم';if(!okPin(p))return err.textContent='الرقم السري لازم يكون من 4 إلى 12 رقم';
-  if(f.id==='uAdmin'&&p!==f.p2.value)return err.textContent='تأكيد الرقم السري مش مطابق';
+  const n=f.n.value.trim(),p=normPin(f.p.value);if(!n)return err.textContent='اكتبي الاسم';if(!okPin(p))return err.textContent='الرقم السري لازم يكون من 4 إلى 12 رقم';
+  if(f.id==='uAdmin'&&p!==normPin(f.p2.value))return err.textContent='تأكيد الرقم السري مش مطابق';
   if(U.some(u=>u.name.toLowerCase()===n.toLowerCase()))return err.textContent='الاسم موجود قبل كده';
   const salt=rnd(),u={id:'u'+rnd(),name:n,role:f.id==='uAdmin'?'admin':f.r.value,salt,h:hashPin(p,salt)};
   const first=!need();if(first){try{sessionStorage.setItem('bb-sess',u.id)}catch(x){}}const ok=await saveUsers([...U,u]);if(!ok){if(first){try{sessionStorage.removeItem('bb-sess')}catch(x){}}return err.textContent='الحفظ لم يتم. اتأكدي من الاتصال'}
