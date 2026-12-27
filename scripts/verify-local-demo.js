@@ -123,11 +123,12 @@ assert.ok(addStart >= 0 && addEnd > addStart, 'addTx implementation is missing')
 const addSource = html.slice(addStart, addEnd);
 const writes = [];
 const notices = [];
-const makeAddTx = (available) => new Function('BY','WH','num','toast','full','av','write',
+const makeAddTx = (available) => new Function('BY','WH','num','toast','full','av','write','fmt','uid',
   addSource + '; return addTx;'
 )({I1:{id:'I1'}}, ['ABESO','AESO'], v=>Number(v)||0, m=>notices.push(m),
   t=>({date:'2026-12-27',ref:'',recv:'',hand:'',wsig:'No - لا',esig:'No - لا',...t}),
-  (id,wh)=>available, (col,id,doc)=>{writes.push({col,id,doc});return Promise.resolve(true)});
+  (id,wh)=>available, (col,id,doc)=>{writes.push({col,id,doc});return Promise.resolve(true)},
+  v=>String(v), p=>p+'TEST-ID');
 const validIssue={item:'I1',wh:'ABESO',type:'Issue',qty:2,ref:'REF-1',recv:'Recipient',hand:'Storekeeper',wsig:'Yes - نعم',esig:'Yes - نعم'};
 let add = makeAddTx(5);
 assert.equal(await add({...validIssue,ref:''}),false,'Issue without Ref N. must be rejected');
