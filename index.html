@@ -13141,7 +13141,7 @@ document.addEventListener('submit',async e=>{
     if(!v.recv||!v.hand)return toast('اختر المستلم والمُسلِّم');
     if(!v.cond)return toast('اختر حالة الصنف');
     if(['Issue','Transfer'].includes(t)&&(!v.ref.trim()||!v.wsig||!v.esig))return toast('حركة الصرف والتحويل تحتاج Ref N. وتوقيع المستودع والكهرباء');
-    if(['Receipt','Shipment Receipt','Return to Stock'].includes(t)&&!['New / Unused','Used & Working'].includes(v.cond))return toast('الاستلام المتاح لازم يكون بحالة جديدة أو مستعملة صالحة؛ استخدم حركة التالف أو الفحص أو الإصلاح للحالات الأخرى');
+    if(['Issue','Transfer','Receipt','Shipment Receipt','Return to Stock'].includes(t)&&!['New / Unused','Used & Working'].includes(v.cond))return toast('الصرف والتحويل والاستلام للمخزون المتاح تتطلب حالة جديدة أو مستعملة صالحة؛ استخدم حركة التالف أو الفحص أو الإصلاح للحالات الأخرى');
     if(t==='Damaged Return'&&v.cond!=='Damaged')return toast('حركة المرتجع التالف تتطلب اختيار حالة Damaged');
     if(t==='Return for Inspection'&&v.cond!=='Under Inspection')return toast('اختر حالة Under Inspection لهذه الحركة');
     if(t==='Return for Repair'&&v.cond!=='Under Repair')return toast('اختر حالة Under Repair لهذه الحركة');
