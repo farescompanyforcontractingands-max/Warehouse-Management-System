@@ -1,0 +1,53 @@
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+
+const html = fs.readFileSync('index.html', 'utf8');
+
+// Compile every inline JavaScript block without executing browser code.
+let checked = 0;
+for (const match of html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)) {
+  const attrs = match[1] || '';
+  const body = match[2] || '';
+  if (/type\\s*=\\s*["']application\\/json["']/i.test(attrs) || !body.trim()) continue;
+  new Function(body);
+  checked++;
+}
+assert.ok(checked > 0, 'No inline JavaScript blocks were checked');
+
+// Recalculate the isolated demo stock using the same type signs as the app.
+const baseTag = html.match(/<script\\b[^>]*\\bid=["']base["'][^>]*>([\\s\\S]*?)<\\/script>/i);
+assert.ok(baseTag, 'Demo data block is missing');
+const base = JSON.parse(baseTag[1]);
+const stock = new Map();
+for (const row of base.items) {
+  const [id, , , , , , , , openABESO, openAESO] = row;
+  stock.set(id, { ABESO: Number(openABESO) || 0, AESO: Number(openAESO) || 0 });
+}
+const impact = {
+  Issue: -1, Receipt: 1, 'Shipment Receipt': 1, 'Transfer Out': -1,
+  'Transfer In': 1, 'Return to Stock': 1, 'Damaged Return': 0,
+  'Return for Inspection': 0, 'Release from Inspection': 1,
+  'Return for Repair': 0, 'Return from Repair': 1,
+  'Damaged Disposal': 0, 'Stock Adjustment (+)': 1, 'Stock Adjustment (-)': -1
+};
+for (const tx of base.tx) {
+  const item = stock.get(tx.item);
+  assert.ok(item, 'Demo transaction references an unknown item: ' + tx.id);
+  assert.ok(Object.hasOwn(item, tx.wh), 'Demo transaction references an unknown warehouse: ' + tx.id);
+  item[tx.wh] += (impact[tx.type] || 0) * (Number(tx.qty) || 0);
+}
+const totals = { ABESO: 0, AESO: 0 };
+for (const value of stock.values()) {
+  totals.ABESO += value.ABESO;
+  totals.AESO += value.AESO;
+}
+assert.deepEqual(totals, { ABESO: 25, AESO: 21 }, 'Demo stock totals are incorrect');
+assert.equal(totals.ABESO + totals.AESO, 46, 'Demo total available stock is incorrect');
+
+// Regression guards for movement validation and condition/availability separation.
+assert.match(html, /requested>available/, 'Over-issue guard is missing');
+assert.match(html, /يلزم توقيع المستودع وفريق الكهرباء/, 'Issue/transfer signature guard is missing');
+assert.match(html, /Damaged Return.*Damaged/s, 'Damaged-return condition guard is missing');
+assert.match(html, /Under Inspection/, 'Inspection condition handling is missing');
+
+console.log('PASS: ' + checked + ' inline JavaScript blocks parse; demo stock = ABESO 25 + AESO 21 = 46; movement guards are present.');
