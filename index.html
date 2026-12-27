@@ -12644,7 +12644,15 @@ function write(col,id,doc){
 }
 const uid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const full=t=>({date:today(),ym:(t.date||today()).slice(0,7),serial:'',loc:'',xref:'',notes:'',cond:'',ref:'',recv:'',hand:'',wsig:'No - لا',esig:'No - لا',...t,at:Date.now()});
-const addTx=t=>write('tx',uid('t'),full(t));
+const addTx=t=>{
+  const doc=full(t);
+  if(['Issue','Transfer Out'].includes(doc.type)){
+    const available=av(doc.item,doc.wh),requested=num(doc.qty);
+    if(!(requested>0)){toast('الكمية لازم تكون أكبر من صفر');return Promise.resolve(false)}
+    if(requested>available){toast('الرصيد غير كافٍ. المتاح '+fmt(available)+' والمطلوب '+fmt(requested));return Promise.resolve(false)}
+  }
+  return write('tx',uid('t'),doc);
+};
 
 function refresh(){const p=chain.then(()=>call('getData')).then(d=>{apply(d);ready=true;changed()},fail);chain=p.catch(()=>{});return p}
 async function boot(){
