@@ -85,7 +85,7 @@ const runCompute = (items, tx, opening = {}, histories = []) => {
 const demoItems = base.items.map(([id,code,name,unit,nu,locA,locB,min,openA,openB]) =>
   ({id,code,name,unit,nu,locA,locB,min,openA,openB}));
 const demoHist = (base.hist || []).map(([wh,month,date,type,item,qty,serial,loc,ref]) => ({wh,date,type,item,qty,serial,loc,ref}));
-const actualDemo = runCompute(demoItems, [], base.opening || {}, demoHist);
+const actualDemo = runCompute(demoItems, base.tx, base.opening || {}, demoHist);
 const actualTotals = { ABESO: 0, AESO: 0 };
 for (const item of demoItems) for (const wh of ['ABESO','AESO']) actualTotals[wh] += actualDemo.ST[item.id+'|'+wh].av;
 assert.deepEqual(actualTotals, {ABESO:25,AESO:21}, 'The app compute() does not produce the expected demo balances');
