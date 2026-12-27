@@ -5,17 +5,17 @@ const html = fs.readFileSync('index.html', 'utf8');
 
 // Compile every inline JavaScript block without executing browser code.
 let checked = 0;
-for (const match of html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)) {
+for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
   const attrs = match[1] || '';
   const body = match[2] || '';
-  if (/type\\s*=\\s*["']application\\/json["']/i.test(attrs) || !body.trim()) continue;
+  if (/type\s*=\s*["']application\/json["']/i.test(attrs) || !body.trim()) continue;
   new Function(body);
   checked++;
 }
 assert.ok(checked > 0, 'No inline JavaScript blocks were checked');
 
-// Recalculate the isolated demo stock using the same type signs as the app.
-const baseTag = html.match(/<script\\b[^>]*\\bid=["']base["'][^>]*>([\\s\\S]*?)<\\/script>/i);
+// Recalculate the isolated demo stock using the app's movement signs.
+const baseTag = html.match(/<script\b[^>]*\bid=["']base["'][^>]*>([\s\S]*?)<\/script>/i);
 assert.ok(baseTag, 'Demo data block is missing');
 const base = JSON.parse(baseTag[1]);
 const stock = new Map();
@@ -44,7 +44,7 @@ for (const value of stock.values()) {
 assert.deepEqual(totals, { ABESO: 25, AESO: 21 }, 'Demo stock totals are incorrect');
 assert.equal(totals.ABESO + totals.AESO, 46, 'Demo total available stock is incorrect');
 
-// Regression guards for movement validation and condition/availability separation.
+// Regression guards for the required client-side validation.
 assert.match(html, /requested>available/, 'Over-issue guard is missing');
 assert.match(html, /يلزم توقيع المستودع وفريق الكهرباء/, 'Issue/transfer signature guard is missing');
 assert.match(html, /Damaged Return.*Damaged/s, 'Damaged-return condition guard is missing');
