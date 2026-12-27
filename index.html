@@ -13139,7 +13139,14 @@ document.addEventListener('submit',async e=>{
     const i=findItem(v.sku),q=num(v.qty),t=ui.txType,w=v.wh;
     if(!i)return toast('اختر صنفًا صحيحًا');if(q<=0)return toast('الكمية يجب أن تزيد عن صفر');
     if(!v.recv||!v.hand)return toast('اختر المستلم والمُسلِّم');
+    if(!v.cond)return toast('اختر حالة الصنف');
     if(['Issue','Transfer'].includes(t)&&(!v.ref.trim()||!v.wsig||!v.esig))return toast('حركة الصرف والتحويل تحتاج Ref N. وتوقيع المستودع والكهرباء');
+    if(['Receipt','Shipment Receipt','Return to Stock'].includes(t)&&!['New / Unused','Used & Working'].includes(v.cond))return toast('الاستلام المتاح لازم يكون بحالة جديدة أو مستعملة صالحة؛ استخدم حركة التالف أو الفحص أو الإصلاح للحالات الأخرى');
+    if(t==='Damaged Return'&&v.cond!=='Damaged')return toast('حركة المرتجع التالف تتطلب اختيار حالة Damaged');
+    if(t==='Return for Inspection'&&v.cond!=='Under Inspection')return toast('اختر حالة Under Inspection لهذه الحركة');
+    if(t==='Return for Repair'&&v.cond!=='Under Repair')return toast('اختر حالة Under Repair لهذه الحركة');
+    if(t==='Damaged Disposal'&&v.cond!=='Damaged')return toast('إعدام التالف يتطلب حالة Damaged');
+    if(['Release from Inspection','Return from Repair'].includes(t)&&['Damaged','Under Inspection','Under Repair'].includes(v.cond))return toast('لا يمكن إعادة الصنف للمتاح قبل التأكد من صلاحيته للاستخدام');
     const s=ST[i.id+'|'+w],have=t==='Release from Inspection'?s.insp:t==='Return from Repair'?s.rep:t==='Damaged Disposal'?s.dam:(TYPES[t][1]<0||t==='Transfer')?s.av:Infinity;
     if(q>have)return toast('الكمية أكبر من المتاح ('+fmt(have)+')');
     btn.disabled=true;ui.who=v.hand;keep();document.activeElement.blur();
