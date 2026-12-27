@@ -66,11 +66,11 @@ assert.match(html, /Under Inspection/, 'Inspection condition handling is missing
 
  // Execute the app's actual compute() against demo and isolated movement fixtures.
 const typesStart = html.indexOf('const TYPES=');
-const typesEnd = html.indexOf(';\\nconst tname=', typesStart);
+const typesEnd = html.indexOf('const tname=', typesStart) - 1;
 assert.ok(typesStart >= 0 && typesEnd > typesStart, 'Movement type rules are missing');
 const TYPES = new Function('return (' + html.slice(typesStart + 'const TYPES='.length, typesEnd) + ')')();
 const computeStart = html.indexOf('function compute(){');
-const computeEnd = html.indexOf('\\nconst av=', computeStart);
+const computeEnd = html.indexOf('const av=', computeStart) - 1;
 assert.ok(computeStart >= 0 && computeEnd > computeStart, 'Stock computation function is missing');
 const computeSource = html.slice(computeStart, computeEnd);
 const runCompute = (items, tx, opening = {}, histories = []) => {
