@@ -114,4 +114,57 @@ assert.equal(holds.dam,3,'Damaged stock bucket is wrong');
 assert.equal(holds.insp,3,'Inspection stock bucket is wrong');
 assert.equal(holds.rep,3,'Repair stock bucket is wrong');
 
+
+
+// Exercise the real addTx() validation with isolated in-memory dependencies.
+const addStart = html.indexOf('const addTx=t=>{');
+const addEnd = html.indexOf('\n\nfunction refresh()', addStart);
+assert.ok(addStart >= 0 && addEnd > addStart, 'addTx implementation is missing');
+const addSource = html.slice(addStart, addEnd);
+const writes = [];
+const notices = [];
+const makeAddTx = (available) => new Function('BY','WH','num','toast','full','av','write',
+  addSource + '; return addTx;'
+)({I1:{id:'I1'}}, ['ABESO','AESO'], v=>Number(v)||0, m=>notices.push(m),
+  t=>({date:'2026-12-27',ref:'',recv:'',hand:'',wsig:'No - لا',esig:'No - لا',...t}),
+  (id,wh)=>available, (col,id,doc)=>{writes.push({col,id,doc});return Promise.resolve(true)});
+const validIssue={item:'I1',wh:'ABESO',type:'Issue',qty:2,ref:'REF-1',recv:'Recipient',hand:'Storekeeper',wsig:'Yes - نعم',esig:'Yes - نعم'};
+let add = makeAddTx(5);
+assert.equal(await add({...validIssue,ref:''}),false,'Issue without Ref N. must be rejected');
+assert.equal(writes.length,0,'Rejected issue must not be written');
+assert.equal(await add({...validIssue,wsig:'No - لا'}),false,'Issue without warehouse signature must be rejected');
+assert.equal(await add({...validIssue,esig:'No - لا'}),false,'Issue without Electrical Team signature must be rejected');
+add = makeAddTx(1);
+assert.equal(await add(validIssue),false,'Issue exceeding available stock must be rejected');
+assert.equal(writes.length,0,'Over-issue must not be written');
+add = makeAddTx(5);
+assert.equal(await add(validIssue),true,'Valid issue should be accepted');
+assert.equal(writes.length,1,'Valid issue should write exactly one movement');
+assert.equal(writes[0].doc.type,'Issue');
+assert.equal(writes[0].doc.qty,2);
+assert.equal(await add({...validIssue,qty:0}),false,'Zero quantity must be rejected');
+assert.equal(await add({...validIssue,item:'UNKNOWN'}),false,'Unknown item must be rejected');
+assert.equal(await add({...validIssue,wh:'UNKNOWN'}),false,'Unknown warehouse must be rejected');
+assert.equal(await add({...validIssue,recv:''}),false,'Missing receiver must be rejected');
+assert.equal(await add({...validIssue,hand:''}),false,'Missing issuer must be rejected');
+
+// Exercise the actual check() guard for movement identity, Ref N., signatures and transfer pairing.
+const checkStart = html.indexOf('function check(t){');
+const checkEnd = html.indexOf('\n}\n', checkStart) + 2;
+assert.ok(checkStart >= 0 && checkEnd > checkStart, 'Movement check() implementation is missing');
+const checkSource = html.slice(checkStart, checkEnd);
+const makeCheck = (tx=[]) => new Function('BY','WH','TX','num','needSign',
+  checkSource + '; return check;'
+)({I1:{id:'I1'}}, ['ABESO','AESO'], tx, v=>Number(v)||0,
+  t=>t.type==='Issue'||t.type==='Transfer Out');
+const validCheck={item:'I1',wh:'ABESO',type:'Issue',qty:1,ref:'REF-1',recv:'R',hand:'H',wsig:'Yes - نعم',esig:'Yes - نعم'};
+const check=makeCheck();
+assert.equal(check({...validCheck,ref:''}),'رقم الإذن ناقص');
+assert.equal(check({...validCheck,recv:''}),'المستلم ناقص');
+assert.equal(check({...validCheck,hand:''}),'المُسلِّم ناقص');
+assert.equal(check({...validCheck,wsig:'No - لا'}),'بانتظار التوقيع');
+assert.equal(check({...validCheck,item:'UNKNOWN'}),'رقم صنف غير معروف');
+assert.equal(check({...validCheck,wh:'UNKNOWN'}),'المخزن ناقص');
+assert.equal(makeCheck([{xref:'X1',item:'I1',type:'Transfer Out',qty:2}])({...validCheck,type:'Transfer In',xref:'X1'}),'تحويل غير متوازن');
+
 console.log('PASS: ' + checked + ' inline JavaScript blocks parse; demo stock = ABESO 25 + AESO 21 = 46; movement guards are present.');
