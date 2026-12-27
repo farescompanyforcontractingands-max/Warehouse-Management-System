@@ -1,0 +1,1 @@
+Android APK build pipeline: SDK setup uses the preinstalled runner SDK manager. See .github/workflows/android-apk.yml.
