@@ -48,6 +48,11 @@ jobs:
       - name: Generate Android project
         run: npx cap add android
 
+      - name: Generate Warehouse Pro Android launcher icons
+        run: |
+          python -m pip install --quiet pillow
+          python scripts/generate-android-icons.py
+
       - name: Sync Android project
         run: npx cap sync android
 
