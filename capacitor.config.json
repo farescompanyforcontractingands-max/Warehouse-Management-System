@@ -1,6 +1,6 @@
 {
   "appId": "com.totalenergies.benbanwms",
-  "appName": "Benban WMS",
+  "appName": "Warehouse Pro",
   "webDir": "www",
   "bundledWebRuntime": false,
   "android": {
