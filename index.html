@@ -12812,7 +12812,7 @@ VIEWS.rep=()=>{
   <div class="grid g4">${[['إجمالي الصرف',sum('iss')],['مرتجعات صالحة',sum('ret')],['صافي منذ بداية السنة',sum('ytd')],['أصناف تحتاج طلب',re]].map(([l,v])=>`<div class="card kpi"><span>${l}</span><b>${fmt(v)}</b></div>`).join('')}</div>
   <div class="card">${table(['الكود','الوصف','صرف الشهر','مرتجع','صافي','منذ بداية السنة','المتوسط الشهري','الرصيد','شهور التغطية','تنبيه الطلب'],R.slice(ui.page*30,ui.page*30+30).map(r=>`<tr><td>${itemLink(r.i.id)}</td><td class="wrap"><bdi>${esc(r.i.name)}</bdi></td><td>${fmt(r.iss)}</td><td>${fmt(r.ret)}</td><td><b>${fmt(r.net)}</b></td><td>${fmt(r.ytd)}</td><td>${fmt(r.avg)}</td><td>${fmt(r.st)}</td><td>${r.cover==null?'—':fmt(Math.round(r.cover*10)/10)}</td><td>${r.flag?`<span class="pill low">${r.flag}</span>`:''}</td></tr>`).join(''),'لا يوجد صرف أو ارتجاع في هذه الفترة')}${pg}<p class="mut">صافي الاستهلاك = الصرف − المرتجع الصالح. «اطلب قريبًا» عندما تغطي الكمية أقل من ${LEAD} شهر (مدة التوريد المفترضة في الشيت).</p></div>`;
 };
-VIEWS.tools=()=>`<div class="card grid"><h2>تسليم عهدة</h2><form id="toolForm" class="form">${field('code','كود الأداة','')}${field('name','الأداة / الجهاز','','text','required')}${field('serial','الرقم التسلسلي','')}${person('who','المستلم','Electrical Team')}<label>المخزن${whSel('wh','ABESO')}</label>${field('date','تاريخ الصرف',today(),'date','required')}${field('due','موعد الإرجاع المتوقع','','date')}${field('ref','رقم الإذن','')}<button class="btn pri">تسجيل العهدة</button></form></div>
+VIEWS.tools=()=>`<div class="card grid"><h2>تسليم عهدة</h2><form id="toolForm" class="form">${field('code','كود الأداة','')}${field('name','الأداة / الجهاز','','text','required')}${field('serial','الرقم التسلسلي','')}${person('who','المستلم','Electrical Team')}<label>المخزن${whSel('wh','ABESO')}</label>${field('date','تاريخ الصرف',today(),'date','required')}${field('due','موعد الإرجاع المتوقع','','date')}${field('ref','رقم الإذن','', 'text', 'required')}<label>توقيع المستودع<select name="wsig" required><option value="No - لا">No - لا</option><option value="Yes - نعم">Yes - نعم</option></select></label><label>توقيع الفريق الكهربائي<select name="esig" required><option value="No - لا">No - لا</option><option value="Yes - نعم">Yes - نعم</option></select></label><button class="btn pri">تسجيل العهدة</button></form></div>
 <div class="card">${table(['الأداة','السيريال','المستلم','المخزن','تاريخ الصرف','المدة بالأيام','الحالة',''],[...extra.tools].sort((a,b)=>b.date.localeCompare(a.date)).map(t=>{const days=Math.round((new Date(t.back||today())-new Date(t.date))/864e5),late=!t.back&&t.due&&t.due<today();return `<tr><td><bdi>${esc(t.name)}</bdi> <span class="mut">${esc(t.code)}</span></td><td>${esc(t.serial)}</td><td>${esc(t.who)}</td><td>${esc(t.wh)}</td><td>${esc(t.date)}</td><td>${days}</td><td><span class="pill ${t.back?'ok':late?'low':'warn'}">${t.back?'رجعت '+esc(t.back):late?'متأخرة':'في العهدة'}</span></td><td>${t.back?'':`<button class="btn" data-back="${esc(t.id)}">استلام</button>`}</td></tr>`}).join(''),'لا توجد عهد مسجلة بعد')}</div>`;
 
 /* ---------- labels & export ---------- */
@@ -13162,7 +13162,10 @@ document.addEventListener('submit',async e=>{
     btn.disabled=true;if(await write('parts',id,p)){$('#dlg').close();render();toast('تم الحفظ')}else btn.disabled=false;
   }
   if(f.id==='toolForm'){
-    if(!v.who)return toast('اختر المستلم');btn.disabled=true;document.activeElement.blur();
+    if(!v.who)return toast('اختر المستلم');
+    if(!String(v.ref||'').trim())return toast('رقم إذن العهدة مطلوب');
+    if(!String(v.wsig||'').startsWith('Yes')||!String(v.esig||'').startsWith('Yes'))return toast('يلزم تسجيل توقيع المستودع والفريق الكهربائي');
+    btn.disabled=true;document.activeElement.blur();
     if(await write('tools',uid('c'),{...v,back:''})){dirty=false;render();toast('تم تسجيل العهدة')}else btn.disabled=false;
   }
 });
