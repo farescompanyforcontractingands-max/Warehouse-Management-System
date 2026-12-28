@@ -39,7 +39,7 @@ draw_mark(512, False).save(ROOT / "drawable-nodpi" / "ic_launcher_foreground.png
 
 values = ROOT / "values"
 values.mkdir(parents=True, exist_ok=True)
-(values / "warehouse_pro_colors.xml").write_text("""<resources><color name="ic_launcher_background">#081A3A</color></resources>""", encoding="utf-8")
+(values / "ic_launcher_background.xml").write_text("""<resources><color name="ic_launcher_background">#081A3A</color></resources>""", encoding="utf-8")
 adaptive = """<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/ic_launcher_background"/><foreground android:drawable="@drawable/ic_launcher_foreground"/></adaptive-icon>"""
 adaptive_dir = ROOT / "mipmap-anydpi-v26"
 adaptive_dir.mkdir(parents=True, exist_ok=True)
