@@ -1,5 +1,8 @@
 // مخازن بنبان: الربط بين البرنامج والشيت
+// ملف واحد جاهز: لا تستخدميه مع Code.gs (استخدمي واحد بس)
+var BB_SINGLE_ = true;
 function doGet() {
+  guardBundle_();
   var html = Utilities.newBlob(Utilities.base64Decode(PAGE_B64_.join(''))).getDataAsString('UTF-8');
   return HtmlService.createHtmlOutput(html)
     .setTitle('مخازن بنبان')
@@ -9,6 +12,11 @@ function doGet() {
 // Transactions معادلات بتنسخ من App_Transactions، فالكتابة دايما في App_Transactions
 var TX = 'Transactions', APP = 'App_Transactions', TX_FIRST = 7, APP_FIRST = 2, ROWS = 2000, ID_COL = 17; // Q
 var F = ['date','type','item','wh','qty','ref','wsig','esig','recv','hand','cond','serial','loc','xref','notes']; // A..O
+// حماية: لو الملفين Code.gs و Code_single.gs اتحطوا مع بعض في نفس المشروع، التطبيق يرفض يشتغل برسالة واضحة
+function guardBundle_() {
+  if (typeof BB_SPLIT_ !== 'undefined' && typeof BB_SINGLE_ !== 'undefined')
+    throw new Error('المشروع فيه Code.gs و Code_single.gs مع بعض. استخدمي ملف واحد بس: امسحي واحد منهم.');
+}
 
 
 function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
@@ -33,6 +41,46 @@ function safe_(v) { return typeof v === 'string' && /^[=+\-@]/.test(v) ? "'" + v
 function date_(s) {
   var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
   return m ? Utilities.parseDate(s, ss_().getSpreadsheetTimeZone(), 'yyyy-MM-dd') : '';
+}
+
+// مقارنة بزمن ثابت
+function safeEq_(a, b) {
+  if (a.length !== b.length) return false;
+  var d = 0;
+  for (var i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+// تاريخ yyyy-MM-dd صحيح فعلاً (مش 2026-02-31)
+function validDate_(s) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  if (!m) return false;
+  var y = +m[1], mo = +m[2], d = +m[3], t = new Date(Date.UTC(y, mo - 1, d));
+  return y >= 2000 && y <= 2100 && t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
+}
+function need_(v, label, max) {
+  var s = str_(v);
+  if (!s) throw new Error(label + ' مطلوب');
+  if (s.length > max) throw new Error(label + ' أطول من المسموح (' + max + ' حرف)');
+  return s;
+}
+function max_(v, label, max) {
+  if (str_(v).length > max) throw new Error(label + ' أطول من المسموح (' + max + ' حرف)');
+}
+var ID_RE_ = /^[A-Za-z0-9_-]{1,40}$/;
+// سجل تدقيق: تاب مخفي. "claimed_by" هو الاسم اللي بعته التطبيق (غير موثّق من الخادم) و active_user من جوجل لو متاح
+var AUD = 'App_Audit';
+function audit_(fn, target, action, before, after, claimed, reason) {
+  var s = textSheet_(AUD, ['ts', 'fn', 'target', 'action', 'before', 'after', 'claimed_by', 'active_user', 'reason']);
+  var who = '';
+  try { who = Session.getActiveUser().getEmail() || ''; } catch (e) {}
+  var cut = function (v) { return typeof v === 'string' ? v.slice(0, 20000) : JSON.stringify(v === undefined ? null : v).slice(0, 20000); };
+  var row = lastUsed_(s) + 1;
+  s.getRange(row, 1, 1, 9).setNumberFormat('@').setValues([[Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'), fn, safe_(str_(target)), action, safe_(cut(before)), safe_(cut(after)), safe_(str_(claimed)), safe_(who), safe_(str_(reason).slice(0, 300))]]);
+}
+function itemsMap_() {
+  var s = sh_('Items'), data = s.getRange(6, 1, Math.max(1, s.getLastRow() - 5), 16).getValues(), m = {};
+  data.forEach(function (r) { if (r[0] !== '') m[id_(r[0])] = { A: num_(r[11]), B: num_(r[15]) }; });
+  return m;
 }
 
 function getData() {
@@ -133,23 +181,55 @@ function freeRows_(s, count) {
   return free;
 }
 // expect: رصيد النظام وقت الجرد
-function saveTx(list, expect) {
-  list.forEach(function (t) {
-    if (!(num_(t.qty) > 0)) throw new Error('الكمية لازم تكون أكبر من صفر');
-    if (['ABESO', 'AESO'].indexOf(t.wh) < 0 && !/^Damaged|^Return for|^Damaged Disposal/.test(String(t.type))) throw new Error('المخزن غير صحيح');
-    if (!/^[A-Za-z][A-Za-z ()+\-\/]*$/.test(String(t.type))) throw new Error('نوع الحركة غير صحيح');
+var NEED_REF_ = { 'Issue': 1, 'Transfer Out': 1, 'Transfer In': 1 };
+function validateTx_(t, items) {
+  if (!ID_RE_.test(str_(t.id))) throw new Error('رقم الحركة غير صالح');
+  if (!(num_(t.qty) > 0) || num_(t.qty) > 1000000) throw new Error('الكمية لازم تكون أكبر من صفر');
+  if (['ABESO', 'AESO'].indexOf(t.wh) < 0 && !/^Damaged|^Return for|^Damaged Disposal/.test(String(t.type))) throw new Error('المخزن غير صحيح');
+  if (!/^[A-Za-z][A-Za-z ()+\-\/]*$/.test(String(t.type)) || String(t.type).length > 40) throw new Error('نوع الحركة غير صحيح');
+  if (!items[id_(t.item)]) throw new Error('رقم صنف غير معروف: ' + str_(t.item).slice(0, 20));
+  if (!validDate_(t.date)) throw new Error('تاريخ الحركة غير صحيح');
+  need_(t.recv, 'المستلم', 80);
+  need_(t.hand, 'المُسلِّم', 80);
+  if (NEED_REF_[t.type]) need_(t.ref, 'رقم الإذن / Ref N.', 40); else max_(t.ref, 'رقم الإذن', 40);
+  max_(t.serial, 'الرقم التسلسلي', 60); max_(t.loc, 'الموقع', 120); max_(t.notes, 'الملاحظات', 500);
+  max_(t.cond, 'الحالة', 60); max_(t.xref, 'مرجع التحويل', 60); max_(t.wsig, 'توقيع المخزن', 60); max_(t.esig, 'توقيع الكهرباء', 60);
+  max_(t.by, 'اسم المُدخِل', 60);
+}
+// منع تكرار نفس (Ref + النوع + الصنف + المخزن + السيريال). الصرف والمرتجع على نفس الـ Ref مسموحين لأن النوع مختلف
+function dupKey_(ref, type, item, wh, serial) { return [str_(ref).toUpperCase(), str_(type), id_(item), str_(wh), str_(serial)].join('|'); }
+function checkDup_(fresh) {
+  var seen = {};
+  rows_(TX, TX_FIRST, 15).forEach(function (r) { if (str_(r[5]) !== '') seen[dupKey_(r[5], r[1], r[2], r[3], r[11])] = 1; });
+  fresh.forEach(function (t) {
+    if (str_(t.ref) === '') return;
+    var k = dupKey_(t.ref, t.type, t.item, t.wh, t.serial);
+    if (seen[k]) throw new Error('الحركة دي متسجلة قبل كده (نفس Ref N. والنوع والصنف والمخزن): ' + str_(t.ref));
+    seen[k] = 1;
   });
+}
+function saveTx(list, expect) {
+  if (!Array.isArray(list) || !list.length || list.length > 20) throw new Error('بيانات الحركات غير صالحة');
+  var items = itemsMap_();
+  list.forEach(function (t) { validateTx_(t, items); });
   return locked_(function () {
     var s = sh_(APP);
     var fresh = list.filter(function (t) { return !txRow_(s, t.id); });
     if (!fresh.length) return;
     if (expect) checkCount_(expect);
     checkStock_(fresh);
+    checkDup_(fresh);
     var rows = freeRows_(s, fresh.length);
-    fresh.forEach(function (t, i) { writeTx_(s, rows[i], t); });
+    fresh.forEach(function (t, i) { writeTx_(s, rows[i], t); audit_('saveTx', t.id, 'create', '', { type: t.type, item: t.item, wh: t.wh, qty: t.qty, ref: t.ref, date: t.date }, t.by); });
   });
 }
 function updateTx(ids, p) {
+  if (!Array.isArray(ids) || !ids.length || ids.length > 4 || !p || typeof p !== 'object') throw new Error('بيانات التعديل غير صالحة');
+  ids.forEach(function (id) { if (!/^(row\d{1,5}|[A-Za-z0-9_-]{1,40})$/.test(String(id))) throw new Error('رقم حركة غير صالح'); });
+  if (p.date !== undefined && p.date !== '' && !validDate_(p.date)) throw new Error('تاريخ غير صحيح');
+  [['ref', 'رقم الإذن', 40], ['recv', 'المستلم', 80], ['hand', 'المُسلِّم', 80], ['serial', 'الرقم التسلسلي', 60], ['loc', 'الموقع', 120], ['notes', 'الملاحظات', 500]].forEach(function (c) {
+    if (typeof p[c[0]] === 'string') max_(p[c[0]], c[1], c[2]);
+  });
   return locked_(function () {
     var s = sh_(APP), rows = [];
     ids.forEach(function (id) {
@@ -169,6 +249,7 @@ function updateTx(ids, p) {
       rows.push(row);
     });
     rows.forEach(function (row, i) {
+      var before = s.getRange(row, 1, 1, 15).getValues()[0].map(str_);
       if (p.date) s.getRange(row, 1).setValue(date_(p.date));
       if (i === 0 && ['ABESO', 'AESO'].indexOf(p.wh) >= 0 && str_(s.getRange(row, 4).getValue()) === '') s.getRange(row, 4).setValue(p.wh);
       [['ref', 6], ['recv', 9], ['hand', 10], ['serial', 12], ['loc', 13], ['notes', 15]].forEach(function (c) {
@@ -177,26 +258,38 @@ function updateTx(ids, p) {
       [['wsig', 7], ['esig', 8]].forEach(function (c) {
         if (/^(Yes|No)/.test(String(p[c[0]]))) s.getRange(row, c[1]).setValue(String(p[c[0]]));
       });
+      audit_('updateTx', str_(s.getRange(row, ID_COL).getValue()) || ('row' + row), 'update', before, s.getRange(row, 1, 1, 15).getValues()[0].map(str_), p.by);
     });
     return getData();
   });
 }
-function signTx(ids) {
+// which: 'w' توقيع المخزن فقط، 'e' توقيع الكهرباء فقط، بدون which = الاتنين (السلوك القديم)
+function signTx(ids, which) {
+  if (!Array.isArray(ids) || !ids.length || ids.length > 4) throw new Error('بيانات التوقيع غير صالحة');
+  if (which !== undefined && which !== null && which !== 'w' && which !== 'e') throw new Error('نوع التوقيع غير صالح');
   return locked_(function () {
     var s = sh_(APP);
     ids.forEach(function (id) {
       var row = txRow_(s, id);
       if (!row) throw new Error('الحركة دي اتلغت أو مش موجودة');
-      s.getRange(row, 7, 1, 2).setValues([['Yes - نعم', 'Yes - نعم']]);
+      var before = s.getRange(row, 7, 1, 2).getValues()[0].map(str_);
+      if (which !== 'e') s.getRange(row, 7).setValue('Yes - نعم');
+      if (which !== 'w') s.getRange(row, 8).setValue('Yes - نعم');
+      audit_('signTx', id, 'sign' + (which ? ':' + which : ':both'), before, s.getRange(row, 7, 1, 2).getValues()[0].map(str_), '');
     });
   });
 }
-function deleteTx(ids) {
+// الحذف بيتسجل في App_Audit بنسخة كاملة من الصف قبل المسح (التراجع اليدوي ممكن). البديل الأفضل (حركة عكسية) مقترح وينتظر الموافقة
+function deleteTx(ids, reason) {
+  if (!Array.isArray(ids) || !ids.length || ids.length > 4) throw new Error('بيانات الحذف غير صالحة');
   return locked_(function () {
     var s = sh_(APP);
     ids.forEach(function (id) {
       var row = txRow_(s, id);
-      if (row) s.getRange(row, 1, 1, ID_COL + 2).clearContent();
+      if (!row) return;
+      var snap = s.getRange(row, 1, 1, ID_COL + 2).getValues()[0].map(str_);
+      audit_('deleteTx', id, 'delete', snap, '', snap[ID_COL] || '', reason);
+      s.getRange(row, 1, 1, ID_COL + 2).clearContent();
     });
   });
 }
@@ -208,15 +301,21 @@ function checkCount_(e) {
     if (have !== num_(e.sys)) throw new Error('الرصيد اتغير وأنت بتجرد (بقى ' + have + '). حدّث الصفحة وأعد العد');
   }
 }
+// يجمع الكميات المطلوبة لكل (صنف + مخزن) في المجموعة كلها ويقارنها بالرصيد قبل ما يكتب أي صف
 function checkStock_(fresh) {
   var out = { 'Issue': 1, 'Transfer Out': 1, 'Stock Adjustment (-)': 1 };
-  var s = sh_('Items'), data = s.getRange(6, 1, s.getLastRow() - 5, 16).getValues();
+  var items = itemsMap_(), need = {}, order = [];
   fresh.forEach(function (t) {
     if (!out[t.type]) return;
-    for (var i = 0; i < data.length; i++) if (id_(data[i][0]) === t.item) {
-      var have = num_(data[i][t.wh === 'ABESO' ? 11 : 15]);
-      if (num_(t.qty) > have) throw new Error('الرصيد المتاح في الشيت ' + have + ' فقط');
-    }
+    var id = id_(t.item), k = id + '|' + t.wh;
+    if (!items[id]) throw new Error('رقم صنف غير معروف: ' + str_(t.item).slice(0, 20));
+    if (t.wh !== 'ABESO' && t.wh !== 'AESO') throw new Error('المخزن غير صحيح');
+    if (!(k in need)) { need[k] = 0; order.push(k); }
+    need[k] += num_(t.qty);
+  });
+  order.forEach(function (k) {
+    var p = k.split('|'), have = items[p[0]][p[1] === 'ABESO' ? 'A' : 'B'];
+    if (need[k] > have) throw new Error('الرصيد المتاح للصنف ' + p[0] + ' في ' + p[1] + ' هو ' + have + ' والمطلوب ' + need[k]);
   });
 }
 function saveBrand(d) {
@@ -233,10 +332,15 @@ function saveBrand(d) {
   return getData();
 }
 function saveItem(p) {
+  if (!p || !ID_RE_.test(str_(p.id)) && !/^\d{1,10}$/.test(str_(p.id))) throw new Error('رقم الصنف غير صالح');
+  max_(p.code, 'الكود', 60); max_(p.name, 'اسم الصنف', 200); max_(p.unit, 'الوحدة', 30); max_(p.locA, 'موقع AESO', 120); max_(p.locB, 'موقع ABESO', 120);
+  if (p.min !== null && p.min !== undefined && p.min !== '' && !(num_(p.min) >= 0 && num_(p.min) <= 1000000)) throw new Error('الحد الأدنى غير صحيح');
+  if (!str_(p.name)) throw new Error('اسم الصنف مطلوب');
   return locked_(function () {
     var s = sh_('Items');
     var ids = s.getRange(6, 1, s.getLastRow() - 5, 1).getValues();
-    for (var i = 0; i < ids.length; i++) if (id_(ids[i][0]) === p.id) {
+    for (var i = 0; i < ids.length; i++) if (id_(ids[i][0]) === id_(p.id)) {
+      audit_('saveItem', p.id, 'update', s.getRange(6 + i, 2, 1, 7).getValues()[0].map(str_), { code: p.code, name: p.name, unit: p.unit, locA: p.locA, locB: p.locB, min: p.min }, p.by);
       s.getRange(6 + i, 2, 1, 3).setValues([[safe_(p.code), safe_(p.name), safe_(p.unit)]]);
       s.getRange(6 + i, 6, 1, 3).setValues([[safe_(p.locA), safe_(p.locB), p.min === null ? '' : num_(p.min)]]);
       return;
@@ -245,12 +349,25 @@ function saveItem(p) {
   });
 }
 function saveTool(t) {
+  if (!t || typeof t !== 'object') throw new Error('بيانات العهدة غير صالحة');
+  var ret = /^tool(\d+)$/.exec(str_(t.id));
+  if (ret) {
+    if (!validDate_(t.back)) throw new Error('تاريخ الاستلام غير صحيح');
+  } else {
+    need_(t.name, 'اسم الأداة', 120); need_(t.who, 'المستلم', 80); max_(t.code, 'كود الأداة', 40); max_(t.serial, 'الرقم التسلسلي', 60); max_(t.ref, 'رقم إذن العهدة', 40);
+    if (['ABESO', 'AESO'].indexOf(t.wh) < 0) throw new Error('المخزن غير صحيح');
+    if (!validDate_(t.date)) throw new Error('تاريخ التسليم غير صحيح');
+    if (t.due && !validDate_(t.due)) throw new Error('تاريخ الاستحقاق غير صحيح');
+  }
   return locked_(function () {
     var s = sh_('Tools_Custody');
-    var m = /^tool(\d+)$/.exec(t.id);
+    var m = ret;
     if (m) { // استلام عهدة
       var r = +m[1];
-      if (str_(s.getRange(r, 3).getValue()) !== t.name) throw new Error('الشيت اتغير، حدّث الصفحة وحاول تاني');
+      if (r < 5 || r > s.getLastRow()) throw new Error('العهدة غير موجودة');
+      if (str_(s.getRange(r, 3).getValue()) !== str_(t.name)) throw new Error('الشيت اتغير، حدّث الصفحة وحاول تاني');
+      if (str_(s.getRange(r, 8).getValue()) === 'Returned') throw new Error('العهدة دي اتسلّمت قبل كده');
+      audit_('saveTool', t.id, 'return', s.getRange(r, 1, 1, 15).getValues()[0].map(str_), { back: t.back }, t.by);
       s.getRange(r, 8).setValue('Returned');
       s.getRange(r, 15).setValue(date_(t.back));
       return;
@@ -260,6 +377,7 @@ function saveTool(t) {
     s.getRange(row, 1, 1, 8).setValues([[row - 4, safe_(t.code), safe_(t.name), safe_(t.serial), safe_(t.who), t.wh, date_(t.date), 'Active']]);
     s.getRange(row, 11).setValue(safe_(t.ref));
     s.getRange(row, 14).setValue(date_(t.due));
+    audit_('saveTool', 'tool' + row, 'create', '', { code: t.code, name: t.name, who: t.who, wh: t.wh, date: t.date, ref: t.ref }, t.by);
   });
 }
 
@@ -291,6 +409,15 @@ function lastUsed_(s) {
   return 1;
 }
 function saveCust(d) {
+  if (!d || typeof d !== 'object' || !ID_RE_.test(str_(d.id))) throw new Error('رقم سند غير صالح');
+  need_(d.who, 'المستلم', 80); need_(d.hand, 'المُسلِّم', 80); max_(d.no, 'رقم السند', 40); max_(d.notes, 'الملاحظات', 500);
+  if (!validDate_(d.date)) throw new Error('تاريخ السند غير صحيح');
+  if (!Array.isArray(d.lines) || !d.lines.length || d.lines.length > 60) throw new Error('السند لازم يكون فيه من 1 إلى 60 بند');
+  d.lines.forEach(function (l) {
+    need_(l.name, 'اسم الأداة', 120); max_(l.code, 'الكود', 40); max_(l.serial, 'الرقم التسلسلي', 60); max_(l.cond, 'الحالة', 60);
+    if (!(num_(l.qty) > 0) || num_(l.qty) > 100000) throw new Error('كمية البند لازم تكون أكبر من صفر');
+    if (l.photo && !ID_RE_.test(str_(l.photo))) throw new Error('رقم صورة غير صالح');
+  });
   return locked_(function () {
     var s = textSheet_(CU, ['id', 'no', 'date', 'who', 'hand', 'notes', 'lines', 'saved']);
     var lines = (d.lines || []).map(function (l) {
@@ -300,13 +427,16 @@ function saveCust(d) {
     if (json.length > 45000) throw new Error('السند كبير. قسّمه على سندين');
     if (!/^[A-Za-z0-9_-]{1,40}$/.test(str_(d.id))) throw new Error('رقم سند غير صالح');
     var row = findRow_(s, d.id) || lastUsed_(s) + 1;
+    audit_('saveCust', d.id, findRow_(s, d.id) ? 'update' : 'create', findRow_(s, d.id) ? s.getRange(row, 1, 1, 7).getValues()[0].map(str_) : '', { no: d.no, who: d.who, hand: d.hand, lines: lines.length }, d.by);
     s.getRange(row, 1, 1, 8).setNumberFormat('@').setValues([[d.id, str_(d.no), str_(d.date), str_(d.who), str_(d.hand), str_(d.notes), json, new Date().toISOString()]]);
   });
 }
 function deleteCust(id) {
+  if (!ID_RE_.test(str_(id))) throw new Error('رقم سند غير صالح');
   return locked_(function () {
     var s = ss_().getSheetByName(CU), row = s ? findRow_(s, id) : 0;
     if (!row) return;
+    audit_('deleteCust', id, 'delete', s.getRange(row, 1, 1, 7).getValues()[0].map(str_), '', '');
     var lines = [];
     try { lines = JSON.parse(s.getRange(row, 7).getValue()); } catch (e) {}
     var p = ss_().getSheetByName(CP);
@@ -352,9 +482,10 @@ function makeKey() {
 function doPost(e) {
   var out = function (o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); };
   try {
+    guardBundle_();
     var req = JSON.parse(e.postData.contents);
     var key = PropertiesService.getScriptProperties().getProperty('API_KEY');
-    if (!key || String(req.key) !== key) return out({ok: false, error: 'مفتاح غير صحيح'});
+    if (!key || !safeEq_(String(req.key), key)) return out({ok: false, error: 'مفتاح غير صحيح'});
     if (API_FNS_.indexOf(req.fn) < 0) return out({ok: false, error: 'أمر غير مسموح'});
     var r = this[req.fn].apply(null, req.args || []);
     return out({ok: true, data: r === undefined ? null : r});
@@ -391,6 +522,8 @@ function saveTcat(list) {
     var add = [], now = new Date().toISOString();
     list.forEach(function (d) {
       if (!/^[A-Za-z0-9_-]{1,40}$/.test(str_(d.id))) throw new Error('رقم غير صالح');
+      if (!str_(d.item)) throw new Error('اسم الصنف مطلوب');
+      if (!(num_(d.qty || 1) > 0 && num_(d.qty || 1) <= 1000000) || !(num_(d.pieces || 1) > 0 && num_(d.pieces || 1) <= 1000000)) throw new Error('العدد أو عدد القطع غير صحيح');
       var row = [d.id, safe_(str_(d.no).slice(0, 30)), safe_(str_(d.item).slice(0, 120)), safe_(str_(d.model).slice(0, 120)), String(num_(d.pieces) || 1), String(num_(d.qty) || 1),
         safe_(str_(d.loc).slice(0, 120)), safe_(str_(d.cond).slice(0, 60)), safe_(str_(d.contents).slice(0, 1500)), safe_(str_(d.notes).slice(0, 300)), now];
       if (pos[d.id]) s.getRange(pos[d.id], 1, 1, TCH_.length).setNumberFormat('@').setValues([row]);
@@ -403,11 +536,12 @@ function saveTcat(list) {
   });
 }
 function deleteTcat(id) {
+  if (!ID_RE_.test(str_(id))) throw new Error('رقم غير صالح');
   return locked_(function () {
     var s = ss_().getSheetByName(TCAT);
     if (!s || s.getLastRow() < 2) return;
     var ids = s.getRange(2, 1, s.getLastRow() - 1, 1).getValues();
-    for (var i = 0; i < ids.length; i++) if (str_(ids[i][0]) === id) { s.getRange(i + 2, 1, 1, TCH_.length).clearContent(); return; }
+    for (var i = 0; i < ids.length; i++) if (str_(ids[i][0]) === id) { audit_('deleteTcat', id, 'delete', s.getRange(i + 2, 1, 1, TCH_.length).getValues()[0].map(str_), '', ''); s.getRange(i + 2, 1, 1, TCH_.length).clearContent(); return; }
   });
 }
 
