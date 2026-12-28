@@ -1,8 +1,8 @@
 {
-  "name": "benban-wms-android",
+  "name": "warehouse-pro-android",
   "version": "1.0.0",
   "private": true,
-  "description": "Android wrapper for the Benban WMS web application",
+  "description": "Android wrapper for the Warehouse Pro web application",
   "scripts": {
     "android:prepare": "node scripts/prepare-web.js",
     "android:build": "npm run android:prepare && cap sync android"
