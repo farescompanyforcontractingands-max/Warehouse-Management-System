@@ -1,21 +1,19 @@
+// Copies the built v14 PWA (web/) into www/ for Capacitor. Fails loudly if anything required is missing.
 const fs = require('fs');
 const path = require('path');
 
 const root = path.resolve(__dirname, '..');
+const src = path.join(root, 'web');
 const out = path.join(root, 'www');
-const required = ['index.html', 'manifest.json', 'sw.js', 'icon-192.png', 'icon-512.png'];
+const required = ['index.html', 'manifest.json', 'sw.js', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 for (const file of required) {
-  const source = path.join(root, file);
-  if (!fs.existsSync(source)) {
-    console.error('Missing required web app file: ' + file);
+  if (!fs.existsSync(path.join(src, file))) {
+    console.error('Missing required web app file: web/' + file);
     process.exit(1);
   }
 }
-
 fs.rmSync(out, { recursive: true, force: true });
-fs.mkdirSync(out, { recursive: true });
-for (const file of required) {
-  fs.copyFileSync(path.join(root, file), path.join(out, file));
-}
-console.log('Prepared web application in www/');
+fs.cpSync(src, out, { recursive: true });
+fs.rmSync(path.join(out, '_headers'), { force: true }); // static-host file, not used inside the APK
+console.log('Prepared web application in www/ from web/ (v14)');

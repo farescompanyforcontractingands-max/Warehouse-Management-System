@@ -1,0 +1,7 @@
+node_modules/
+apps-script/Index.generated.html
+android/
+www/
+*.keystore
+*.jks
+.env
