@@ -273,7 +273,7 @@ function ask_(ui, title, msg) {
   return r.getResponseText();
 }
 function onOpen() {
-  try { SpreadsheetApp.getUi().createMenu('Warehouse Pro').addItem('إنشاء المدير الأول (مرة واحدة)', 'setupAdmin').addItem('ترحيل مستخدمي النسخة القديمة', 'migrateLegacyUsers').addItem('اختبار سرعة PIN (بدون حفظ)', 'benchmarkPinHash').addToUi(); } catch (e) {}
+  try { SpreadsheetApp.getUi().createMenu('Warehouse Pro').addItem('إنشاء المدير الأول (مرة واحدة)', 'setupAdmin').addItem('ترحيل مستخدمي النسخة القديمة', 'migrateLegacyUsers').addItem('اختبار سرعة PIN (بدون حفظ)', 'benchmarkPinHash_').addToUi(); } catch (e) {}
 }
 // الدوال دي ممكن تتنادى من المتصفح (google.script.run) فلازم نتأكد إن اللي بينفذ هو مالك/محرر الملف فعلاً
 function editorOnly_() {
@@ -281,7 +281,7 @@ function editorOnly_() {
   try { a = Session.getActiveUser().getEmail(); e = Session.getEffectiveUser().getEmail(); } catch (x) {}
   if (!a || a !== e) throw new Error('الأمر ده للمحرر فقط (من قائمة Warehouse Pro داخل الشيت أو من محرر Apps Script)');
 }
-function benchmarkPinHash() {
+function benchmarkPinHash_() {
   editorOnly_();
   var start = Date.now(), c = newCred_('123456'), elapsed = Date.now() - start;
   var message = 'PBKDF2-HMAC-SHA256: ' + c.iter + ' دورة. زمن التنفيذ: ' + elapsed + ' ms. لم يتم حفظ أي بيانات.';
