@@ -110,9 +110,12 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     for (let i = 0; i < 5; i++) try { S.call(S.tok.keep, 'signElectricalByPin', [t.id], 'elec1', '000000'); } catch (e) {}
     S.fails(() => S.call(S.tok.keep, 'signElectricalByPin', [t.id], 'elec1', '333333'), /LOCKED/);
   });
-  await T('3h', 'تعديل التاريخ/المستلم بعد التوقيع ممنوع', () => {
+  await T('3h', 'كل بيانات الحركة مقفولة بعد التوقيع بما فيها الملاحظات', () => {
     const S = fresh(); const t = issue(S); S.call(S.tok.keep, 'signWarehouse', [t.id]);
-    S.fails(() => S.call(S.tok.keep, 'updateTx', [t.id], { recv: 'Someone Else' }), /موقّعة/); S.call(S.tok.keep, 'updateTx', [t.id], { notes: 'ok' });
+    S.fails(() => S.call(S.tok.keep, 'updateTx', [t.id], { recv: 'Someone Else' }), /موقّعة/);
+    S.fails(() => S.call(S.tok.keep, 'updateTx', [t.id], { serial: 'NEW-SERIAL' }), /موقّعة/);
+    S.fails(() => S.call(S.tok.keep, 'updateTx', [t.id], { loc: 'NEW-LOCATION' }), /موقّعة/);
+    S.fails(() => S.call(S.tok.keep, 'updateTx', [t.id], { notes: 'changed after signature' }), /موقّعة/);
   });
   // ---------- 4: لا حذف بلا تدقيق ----------
   await T('4a', 'لا يوجد حذف مباشر للحركات (deleteTx غير موجودة)', () => {
@@ -271,8 +274,10 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     const body = fs.readFileSync(path.join(__dirname, '../../web-src/body.html'), 'utf8'), i = body.indexOf('function legacySha256('), j = body.indexOf('function sha256(', i);
     const legacyClient = new Function('TextEncoder', body.slice(i, j) + ';return legacySha256')(TextEncoder); const salt = 'abc123', pin = '4821'; let h = legacyClient(salt + ':' + pin); for (let k = 0; k < 3000; k++) h = legacyClient(h + salt + pin);
     const S = fresh(); ['x', 'héllo', 'مرحبا ✓ 😀', 'a'.repeat(100)].forEach(s => ok(S.c.legacySha_(s) === legacyClient(s), 'تطابق legacy'));
-    const done = S.c.migrateCore_([{ id: 'u1', name: 'Old Keeper', role: 'keeper', salt, h }]); ok(done.length === 1);
+    const legacy = [{ id: 'u1', name: 'Old Keeper', role: 'keeper', salt, h }];
+    const done = S.c.migrateCore_(legacy); ok(done.length === 1);
     const tk = S.c.login('oldkeeper', '٤٨٢١').token; ok(tk); ok(JSON.parse(S.env.props['BB_U_oldkeeper']).scheme === 'v2'); ok(S.c.login('oldkeeper', '4821').token);
+    const before = S.c.allUsers_().length; S.c.migrateCore_(legacy); ok(S.c.allUsers_().length === before, 'الترحيل كرر حساباً موجوداً');
   });
   await T('9k', 'doPost: login/api بدون مفتاح مشترك، والرفض يرجع ok:false', () => {
     const S = fresh(); const post = o => JSON.parse(S.c.doPost({ postData: { contents: JSON.stringify(o) } }).text);
@@ -301,6 +306,31 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
   await T('X2', 'اتساق الأرصدة: بعد خليط عمليات، المتاح = الافتتاحي + مجموع الآثار ولا يوجد سالب', () => {
     const S = fresh(); S.call(S.tok.keep, 'saveTx', [S.tx({ qty: 3 })]); S.call(S.tok.keep, 'saveTx', [S.tx({ type: 'Receipt', qty: 7, ref: '' })]); const { out, inn } = leg(S); S.call(S.tok.keep, 'saveTx', [out, inn]);
     S.call(S.tok.admin, 'voidTx', out.id, 'اختبار'); ok(S.avail('00001', 'ABESO') === 10 - 3 + 7 && S.avail('00001', 'AESO') === 5);
+  });
+
+  // ---------- 11: إصلاحات المراجعة النهائية ----------
+  await T('11a', 'بيانات منشئ الحركة ووقتها تحفظ في أعمدتها الصحيحة قبل التوقيع', () => {
+    const S = fresh(); const t = issue(S); const r = byId(S, t.id);
+    ok(r[17] === 'Keeper One (keep1)', 'Entered_By لم يُسجل في R');
+    ok(!!r[18], 'Entered_At لم يُسجل في S');
+    ok(r[19] === '' && r[20] === '', 'بيانات التوقيع اتكتبت قبل الاعتماد');
+    S.call(S.tok.keep, 'signWarehouse', [t.id]); const signed = byId(S, t.id);
+    ok(/keep1/.test(signed[19]) && !!signed[20] && signed[21] === 'session');
+  });
+  await T('11b', 'إعادة استخدام Ref بعد إلغاء الحركة الأصلية مسموح', () => {
+    const S = fresh(); const t = issue(S, { ref: 'REUSE-REF-1' });
+    S.call(S.tok.admin, 'voidTx', t.id, 'إلغاء الحركة الأصلية');
+    const next = S.tx({ ref: 'REUSE-REF-1', qty: 1 }); S.call(S.tok.keep, 'saveTx', [next]);
+    ok(!!byId(S, next.id) && S.avail('00001', 'ABESO') === 9);
+  });
+  await T('11c', 'تسوية فرق العهدة ترفض التاريخ غير الصحيح ولا تسجل تسوية جزئية', () => {
+    const S = fresh();
+    S.call(S.tok.keep, 'saveTool', { name: 'Test Meter', who: 'Ahmed Elec', wh: 'ABESO', date: '2026-12-20', ref: 'C-900' });
+    const count = S.call(S.tok.keep, 'custodyCount', { countId: 'count-bad-date', date: '2026-12-21', wh: 'ABESO', entries: [{ id: 'tool5', state: 'missing', note: 'missing' }] });
+    const ev = count.variances[0];
+    S.fails(() => S.call(S.tok.admin, 'settleVariance', { ev, action: 'lost', reason: 'ثبت الفقد', date: '2026-02-31' }), /تاريخ التسوية/);
+    ok(S.env.sheets.Tools_Custody.cell(5, 8) === 'Active');
+    ok(!S.c.ledgerRows_().some(e => e.type === 'settle' && e.link === ev));
   });
 
   const w = Math.max(...results.map(r => r[1].length));
