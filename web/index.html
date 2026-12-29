@@ -12602,7 +12602,7 @@ let db=null,dl=null,online=false,ready=false,first=true,view='dash',filter='',st
 const DEFBRAND={company:'TotalEnergies - Benban',title:'Warehouse Pro',logo:''};
 let brand={...DEFBRAND},dirty=false;
 const logoOk=l=>/^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(l||'')?l:'';
-const setBrand=d=>{brand={company:d?.company||DEFBRAND.company,title:d?.title||DEFBRAND.title,logo:logoOk(d?.logo),prefs:typeof d?.prefs==='string'?d.prefs:'',users:typeof d?.users==='string'?d.users:''};document.title=brand.title;window.__prefs=brand.prefs;window.__users=brand.users;window.BBP&&BBP.load();window.BBU&&BBU.load()};
+const setBrand=d=>{const savedTitle=String(d?.title||'').trim(),title=(!savedTitle||savedTitle==='مخازن بنبان'||savedTitle==='Benban WMS')?DEFBRAND.title:savedTitle;brand={company:d?.company||DEFBRAND.company,title,logo:logoOk(d?.logo),prefs:typeof d?.prefs==='string'?d.prefs:'',users:typeof d?.users==='string'?d.users:''};document.title=brand.title;window.__prefs=brand.prefs;window.__users=brand.users;window.BBP&&BBP.load();window.BBU&&BBU.load()};
 let pastDocs=[],PAST=[],pastSheet=[];
 let DEFMIN=BASE.defmin??5,OPEN=BASE.opening||{},extra={tx:[],parts:[],tools:[],cust:[],tcat:[]},ITEMS=[],BY={},TX=[],ST={};
 const ui={q:'',status:'',page:0,txType:'Issue',txItem:'',txWh:'ABESO',histQ:'',month:today().slice(0,7),repWh:'',cwh:'ABESO',cur:null,done:{},who:'',lq:'',tq:'',year:today().slice(0,4),pType:'inv',pPerson:'',pActive:true,pMonth:today().slice(0,7),pWh:'',pLoc:'',blind:false};
