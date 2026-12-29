@@ -429,6 +429,12 @@ function getData_(ctx) {
   var b = ss_().getSheetByName('App_Branding');
   var bv = b ? b.getRange(1, 1, 1, 5).getValues()[0] : ['', '', '', '', ''];
   var company = str_(bv[0]) || str_(sh_('Settings').getRange(5, 2).getValue());
+  if (ctx && ctx.role === 'electrical') {
+    tx = tx.filter(function (t) { return norm_(t.recv) === norm_(ctx.recvName); });
+    cust = cust.filter(function (c) { return norm_(c.who) === norm_(ctx.recvName); });
+    tools = tools.filter(function (t) { return norm_(t.who) === norm_(ctx.recvName); });
+    hist = []; past = [];
+  } else if (ctx && ctx.role === 'viewer') { cust = []; tools = []; }
   return { cust: cust, past: past, opening: opening, defmin: defmin === '' ? 5 : num_(defmin), openDate: /^\d{4}-\d{2}-\d{2}$/.test(openDate) ? openDate : '2026-11-30', tcat: readTcat_(), brand: { company: company, title: str_(bv[1]), logo: str_(bv[2]), prefs: str_(bv[3]), users: '' }, items: items, tx: tx, hist: hist, people: people, tools: tools, me: ctx ? { uid: ctx.uid, name: ctx.name, role: ctx.role, recvName: ctx.recvName } : null };
 }
 
@@ -838,10 +844,19 @@ function savePhoto_(ctx, id, data) {
   });
 }
 function getPhotos_(ctx, ids) {
-  var out = {}, s = ss_().getSheetByName(CP);
+  var out = {}, s = ss_().getSheetByName(CP), allowed = null;
   if (!Array.isArray(ids) || ids.length > 200 || !s || s.getLastRow() < 2) return out;
+  if (ctx.role === 'electrical') {
+    allowed = {};
+    var c = ss_().getSheetByName(CU);
+    if (c && c.getLastRow() > 1) c.getRange(2, 1, c.getLastRow() - 1, 7).getValues().forEach(function (r) {
+      if (norm_(r[3]) !== norm_(ctx.recvName)) return;
+      var lines = []; try { lines = JSON.parse(str_(r[6]) || '[]'); } catch (e) {}
+      lines.forEach(function (line) { if (line.photo) allowed[str_(line.photo)] = 1; });
+    });
+  }
   s.getRange(2, 1, s.getLastRow() - 1, 2).getValues().forEach(function (r) {
-    if (ids.indexOf(String(r[0])) >= 0 && PHOTO_RE.test(String(r[1]))) out[r[0]] = r[1];
+    if (ids.indexOf(String(r[0])) >= 0 && (!allowed || allowed[String(r[0])]) && PHOTO_RE.test(String(r[1]))) out[r[0]] = r[1];
   });
   return out;
 }
@@ -951,6 +966,7 @@ function ledgerRows_() {
 }
 function getCustodyLedger_(ctx, tool) {
   var all = ledgerRows_(), settled = {};
+  if (ctx.role === 'electrical') all = all.filter(function (e) { return norm_(e.from) === norm_(ctx.recvName) || norm_(e.to) === norm_(ctx.recvName); });
   all.forEach(function (e) { if (e.type === 'settle' && e.link) settled[e.link] = 1; });
   return all.filter(function (e) { return !tool || e.tool === tool; }).map(function (e) { if (/^variance/.test(e.type)) e.open = !settled[e.ev]; return e; }).slice(-500);
 }
@@ -1073,7 +1089,7 @@ function voidTcat_(ctx, id, reason) {
 // ===== نقطة الدخول الوحيدة بعد الدخول: api(token, fn, args) =====
 var ALL_ = ['viewer', 'keeper', 'electrical', 'admin'], W_ = ['keeper', 'admin'], A_ = ['admin'];
 var PERM_ = {
-  getData: { r: ALL_, d: 1 }, logout: { r: ALL_ }, changeOwnPin: { r: ALL_ }, getCustodyLedger: { r: ALL_ }, getPhotos: { r: ALL_ },
+  getData: { r: ALL_, d: 1 }, logout: { r: ALL_ }, changeOwnPin: { r: ALL_ }, getCustodyLedger: { r: W_.concat(['electrical']) }, getPhotos: { r: W_.concat(['electrical']) },
   saveTx: { r: W_, d: 1 }, updateTx: { r: W_, d: 1 }, signWarehouse: { r: W_, d: 1 }, signElectrical: { r: ['electrical'], d: 1 }, signElectricalByPin: { r: W_, d: 1 },
   voidTx: { r: A_, d: 1 }, saveItem: { r: A_, d: 1 }, saveBrand: { r: A_, d: 1 },
   saveTool: { r: W_, d: 1 }, transferTool: { r: W_, d: 1 }, lostTool: { r: W_, d: 1 }, custodyCount: { r: W_ }, settleVariance: { r: A_, d: 1 },
