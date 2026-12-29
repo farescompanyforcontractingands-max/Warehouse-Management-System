@@ -253,7 +253,7 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
   });
   await T('9f', 'تعطيل/تغيير دور مستخدم يسري فوراً على token القائم', () => {
     const S = fresh(); S.call(S.tok.admin, 'setUserActive', 'keep2', false); S.fails(() => S.c.api(S.tok.keep2, 'getData', []), /AUTH/);
-    S.call(S.tok.admin, 'saveUser', { uid: 'keep1', name: 'Keeper One', role: 'viewer' }); S.fails(() => S.call(S.tok.keep, 'saveTx', [S.tx({ type: 'Receipt', ref: '' })]), /FORBIDDEN/);
+    S.call(S.tok.admin, 'saveUser', { uid: 'keep1', name: 'Keeper One', role: 'viewer' }); S.fails(() => S.call(S.tok.keep, 'saveTx', [S.tx({ type: 'Receipt', ref: '' })]), /AUTH/);
   });
   await T('9g', 'قفل المحاولات: 5 أخطاء ⇒ قفل 10 دقائق (حتى بالرقم الصح) ثم يفتح، ومستخدم آخر لا يتأثر', () => {
     const S = fresh(); for (let i = 0; i < 5; i++) S.fails(() => S.c.login('keep1', '000000'), /غلط/); S.fails(() => S.c.login('keep1', '111111'), /LOCKED/); ok(S.c.login('keep2', '222222').token);
@@ -309,6 +309,11 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
   });
 
   // ---------- 11: إصلاحات المراجعة النهائية ----------
+  await T('11d', 'إعادة تعيين الرقم السري تبطل الجلسة القديمة فوراً', () => {
+    const S = fresh(); S.call(S.tok.admin, 'resetUserPin', 'keep1', '777777');
+    S.fails(() => S.c.api(S.tok.keep, 'getData', []), /AUTH/);
+    ok(S.c.login('keep1', '777777').token);
+  });
   await T('11a', 'بيانات منشئ الحركة ووقتها تحفظ في أعمدتها الصحيحة قبل التوقيع', () => {
     const S = fresh(); const t = issue(S); const r = byId(S, t.id);
     ok(r[17] === 'Keeper One (keep1)', 'Entered_By لم يُسجل في R');
