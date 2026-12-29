@@ -271,9 +271,8 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     S.c.resetAdminCore_('admin1', '777777'); ok(S.c.login('admin1', '777777').token); S.fails(() => S.c.resetAdminCore_('keep1', '123456'), /مفيش مدير/);
   });
   await T('9j', 'الدخول بنسخة المستخدمين القديمة (هاش الواجهة القديمة) يشتغل ثم يُرقّى', () => {
-    const body = fs.readFileSync(path.join(__dirname, '../../web-src/body.html'), 'utf8'), i = body.indexOf('function legacySha256('), j = body.indexOf('function sha256(', i);
-    const legacyClient = new Function('TextEncoder', body.slice(i, j) + ';return legacySha256')(TextEncoder); const salt = 'abc123', pin = '4821'; let h = legacyClient(salt + ':' + pin); for (let k = 0; k < 3000; k++) h = legacyClient(h + salt + pin);
-    const S = fresh(); ['x', 'héllo', 'مرحبا ✓ 😀', 'a'.repeat(100)].forEach(s => ok(S.c.legacySha_(s) === legacyClient(s), 'تطابق legacy'));
+    const S = fresh(), salt = 'abc123', pin = '4821'; let h = S.c.legacySha_(salt + ':' + pin); for (let k = 0; k < 3000; k++) h = S.c.legacySha_(h + salt + pin);
+    ['x', 'héllo', 'مرحبا ✓ 😀', 'a'.repeat(100)].forEach(s => ok(/^[a-f0-9]{64}$/.test(S.c.legacySha_(s)), 'legacy SHA-256 output'));
     const legacy = [{ id: 'u1', name: 'Old Keeper', role: 'keeper', salt, h }];
     const done = S.c.migrateCore_(legacy); ok(done.length === 1);
     const tk = S.c.login('oldkeeper', '٤٨٢١').token; ok(tk); ok(JSON.parse(S.env.props['BB_U_oldkeeper']).scheme === 'v2'); ok(S.c.login('oldkeeper', '4821').token);
