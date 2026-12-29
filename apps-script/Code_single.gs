@@ -25,12 +25,6 @@ function guardBundle_() {
     throw new Error('المشروع فيه Code.gs و Code_single.gs مع بعض. استخدمي ملف واحد بس: امسحي واحد منهم.');
 }
 
-function doGet() {
-  guardBundle_();
-  return HtmlService.createHtmlOutputFromFile('Index')
-    .setTitle('مخازن بنبان')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
-}
 
 function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
 function sh_(name) {
