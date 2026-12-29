@@ -31,7 +31,14 @@ jobs:
       - name: Run server regression tests
         run: node tests/server/run.js
 
-      - name: Verify current PWA bundle
+      - name: Build PWA from current UI source
+        run: |
+          npm install --prefix web-src --no-audit --no-fund
+          cd web-src
+          python build-pwa.py
+          cd ..
+
+      - name: Verify generated PWA bundle
         run: node scripts/verify-web.mjs web/index.html
 
       - name: Verify Apps Script single-file bundle is generated from current sources
