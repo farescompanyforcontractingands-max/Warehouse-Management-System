@@ -22,18 +22,13 @@ assert.ok(!/API_KEY\s*[:=]\s*['"][A-Za-z0-9]{16,}/.test(html), 'hard-coded API k
 const base = html.match(/<script[^>]*id=["']base["'][^>]*>([\s\S]*?)<\/script>/i);
 if (base) { const b = JSON.parse(base[1]); assert.equal(b.items.length, 0, 'web build must ship with empty data'); }
 
-// 3) PIN hashing: SHA-256 must equal the standard, and legacy hashes must still verify
-const s = html.indexOf('function legacySha256('), e = html.indexOf('const rnd=', s);
-assert.ok(s > 0 && e > s, 'PIN hashing block missing');
-const A = new Function(html.slice(s, e) + ';return{sha256,hashPin,legacyHashPin,pinMatches}')();
-for (const len of [0, 1, 55, 56, 64, 100, 200]) {
-  const t = 'a'.repeat(len);
-  assert.equal(A.sha256(t), crypto.createHash('sha256').update(t).digest('hex'), 'sha256 mismatch len ' + len);
-}
-const salt = 'abcd1234';
-assert.ok(A.pinMatches('4821', { salt, h: A.legacyHashPin('4821', salt) }), 'legacy PIN must verify');
-assert.ok(A.pinMatches('4821', { salt, h: A.hashPin('4821', salt) }), 'new PIN must verify');
-assert.ok(!A.pinMatches('1111', { salt, h: A.hashPin('4821', salt) }), 'wrong PIN must fail');
+// 3) Authentication is server-backed; the browser must not hold PIN hashes or a shared API key
+assert.ok(html.includes('window.WPApi'), 'server API bridge missing');
+assert.ok(html.includes('WPAuthReady'), 'server login gate missing');
+assert.ok(html.includes('WPApi.call'), 'authenticated API calls missing');
+assert.ok(html.includes('signElectricalByPin'), 'separate electrical PIN approval flow missing');
+assert.ok(!/bb-api|makeKey|X-Dev-Email/.test(html), 'legacy shared-key or dev authentication bridge found');
+assert.ok(!/function pinMatches\s*\(|function hashPin\s*\(/.test(html), 'client-side PIN verification found');
 
 // 4) PWA files
 const dir = file.replace(/index\.html$/, '');
