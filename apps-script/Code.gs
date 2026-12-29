@@ -16,7 +16,7 @@ function guardBundle_() {
 function doGet() {
   guardBundle_();
   return HtmlService.createHtmlOutputFromFile('Index')
-    .setTitle('مخازن بنبان')
+    .setTitle('Warehouse Pro')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
