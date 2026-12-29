@@ -34,6 +34,6 @@ window.addEventListener('DOMContentLoaded',()=>{
   window.addEventListener('appinstalled',()=>bar&&bar.remove());
   if(!standalone&&!skip&&/iphone|ipad|ipod/i.test(navigator.userAgent)&&!/crios|fxios/i.test(navigator.userAgent))show('<span>للتثبيت على الأيفون: زر المشاركة ثم «إضافة إلى الشاشة الرئيسية»</span>');
 });
-if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js',{scope:'./'}));
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')&&!/^(script\\.google\\.com|script\\.googleusercontent\\.com)$/.test(location.hostname))window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js',{scope:'./'}));
 })();
 </script>
