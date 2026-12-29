@@ -1,133 +1,133 @@
 {
- "id": "/benban-wms",
- "name": "مخازن بنبان",
- "short_name": "المخازن",
- "description": "إدارة مخزنين: حركات صرف واستلام وتحويل، جرد بكود QR، عهدة وتقارير",
- "lang": "ar",
- "dir": "rtl",
- "start_url": "./index.html?source=pwa",
- "scope": "./",
- "display": "standalone",
- "orientation": "any",
- "background_color": "#0f6b5c",
- "theme_color": "#0f6b5c",
- "categories": [
-  "business",
-  "productivity"
- ],
- "icons": [
-  {
-   "src": "icons/icon-48.png",
-   "sizes": "48x48",
-   "type": "image/png",
-   "purpose": "any"
-  },
-  {
-   "src": "icons/icon-72.png",
-   "sizes": "72x72",
-   "type": "image/png",
-   "purpose": "any"
-  },
-  {
-   "src": "icons/icon-96.png",
-   "sizes": "96x96",
-   "type": "image/png",
-   "purpose": "any"
-  },
-  {
-   "src": "icons/icon-128.png",
-   "sizes": "128x128",
-   "type": "image/png",
-   "purpose": "any"
-  },
-  {
-   "src": "icons/icon-144.png",
-   "sizes": "144x144",
-   "type": "image/png",
-   "purpose": "any"
-  },
-  {
-   "src": "icons/icon-152.png",
-   "sizes": "152x152",
-   "type": "image/png",
-   "purpose": "any"
-  },
-  {
-   "src": "icons/icon-192.png",
-   "sizes": "192x192",
-   "type": "image/png",
-   "purpose": "any"
-  },
-  {
-   "src": "icons/icon-256.png",
-   "sizes": "256x256",
-   "type": "image/png",
-   "purpose": "any"
-  },
-  {
-   "src": "icons/icon-384.png",
-   "sizes": "384x384",
-   "type": "image/png",
-   "purpose": "any"
-  },
-  {
-   "src": "icons/icon-512.png",
-   "sizes": "512x512",
-   "type": "image/png",
-   "purpose": "any"
-  },
-  {
-   "src": "icons/maskable-192.png",
-   "sizes": "192x192",
-   "type": "image/png",
-   "purpose": "maskable"
-  },
-  {
-   "src": "icons/maskable-512.png",
-   "sizes": "512x512",
-   "type": "image/png",
-   "purpose": "maskable"
-  },
-  {
-   "src": "icons/monochrome-512.png",
-   "sizes": "512x512",
-   "type": "image/png",
-   "purpose": "monochrome"
-  }
- ],
- "shortcuts": [
-  {
-   "name": "حركة جديدة",
-   "short_name": "حركة",
-   "url": "./index.html?go=move&source=shortcut",
-   "icons": [
+  "id": "/warehouse-pro",
+  "name": "Warehouse Pro",
+  "short_name": "Warehouse Pro",
+  "description": "Warehouse Pro — TotalEnergies Benban warehouse movements, stock control, QR labels and electrical tools custody.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./index.html?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#081a3a",
+  "theme_color": "#081a3a",
+  "categories": [
+    "business",
+    "productivity"
+  ],
+  "icons": [
     {
-     "src": "icons/icon-96.png",
-     "sizes": "96x96"
-    }
-   ]
-  },
-  {
-   "name": "مسح وجرد QR",
-   "short_name": "جرد",
-   "url": "./index.html?go=count&source=shortcut",
-   "icons": [
+      "src": "icons/icon-48.png",
+      "sizes": "48x48",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
-     "src": "icons/icon-96.png",
-     "sizes": "96x96"
-    }
-   ]
-  },
-  {
-   "name": "سندات العهدة",
-   "short_name": "عهدة",
-   "url": "./index.html?go=cust&source=shortcut",
-   "icons": [
+      "src": "icons/icon-72.png",
+      "sizes": "72x72",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
-     "src": "icons/icon-96.png",
-     "sizes": "96x96"
+      "src": "icons/icon-96.png",
+      "sizes": "96x96",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-128.png",
+      "sizes": "128x128",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-144.png",
+      "sizes": "144x144",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-152.png",
+      "sizes": "152x152",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-256.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-384.png",
+      "sizes": "384x384",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icons/monochrome-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "monochrome"
     }
-   ]
-  }
- ]
+  ],
+  "shortcuts": [
+    {
+      "name": "حركة جديدة",
+      "short_name": "حركة",
+      "url": "./index.html?go=move&source=shortcut",
+      "icons": [
+        {
+          "src": "icons/icon-96.png",
+          "sizes": "96x96"
+        }
+      ]
+    },
+    {
+      "name": "مسح وجرد QR",
+      "short_name": "جرد",
+      "url": "./index.html?go=count&source=shortcut",
+      "icons": [
+        {
+          "src": "icons/icon-96.png",
+          "sizes": "96x96"
+        }
+      ]
+    },
+    {
+      "name": "سندات العهدة",
+      "short_name": "عهدة",
+      "url": "./index.html?go=cust&source=shortcut",
+      "icons": [
+        {
+          "src": "icons/icon-96.png",
+          "sizes": "96x96"
+        }
+      ]
+    }
+  ]
 }
