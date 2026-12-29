@@ -12,7 +12,7 @@ function doGet() {
   guardBundle_();
   var html = Utilities.newBlob(Utilities.base64Decode(PAGE_B64_.join(''))).getDataAsString('UTF-8');
   return HtmlService.createHtmlOutput(html)
-    .setTitle('مخازن بنبان')
+    .setTitle('Warehouse Pro')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 '''
