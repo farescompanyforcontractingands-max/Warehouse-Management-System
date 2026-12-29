@@ -11,6 +11,9 @@ var BB_SINGLE_ = true;
 function doGet() {
   guardBundle_();
   var html = Utilities.newBlob(Utilities.base64Decode(PAGE_B64_.join(''))).getDataAsString('UTF-8');
+  var endpoint = ScriptApp.getService().getUrl() || '';
+  var configure = '<script>if(window.WPApi)window.WPApi.configure(' + JSON.stringify(endpoint) + ')</script>';
+  html = html.replace('</head>', configure + '</head>');
   return HtmlService.createHtmlOutput(html)
     .setTitle('Warehouse Pro')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
