@@ -318,7 +318,7 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     const S = fresh(); const t = issue(S); const r = byId(S, t.id);
     ok(r[17] === 'Keeper One (keep1)', 'Entered_By لم يُسجل في R');
     ok(!!r[18], 'Entered_At لم يُسجل في S');
-    ok(r[19] === '' && r[20] === '', 'بيانات التوقيع اتكتبت قبل الاعتماد');
+    ok(!r[19] && !r[20], 'بيانات التوقيع اتكتبت قبل الاعتماد');
     S.call(S.tok.keep, 'signWarehouse', [t.id]); const signed = byId(S, t.id);
     ok(/keep1/.test(signed[19]) && !!signed[20] && signed[21] === 'session');
   });
