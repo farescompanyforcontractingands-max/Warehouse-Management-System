@@ -108,7 +108,8 @@ function audit_(ctx, fn, target, action, before, after, reason) {
 
 // ===== المستخدمين والجلسات (من الخادم فقط؛ الأرقام السرية ما بتخرجش من Script Properties) =====
 var ROLES_ = ['viewer', 'keeper', 'electrical', 'admin'];
-var SESSION_TTL_ = 21600, LOCK_MAX_ = 5, LOCK_SECS_ = 600, PIN_ITER_ = 1500;
+var SESSION_TTL_ = 21600, LOCK_MAX_ = 5, LOCK_SECS_ = 600;
+var PIN_ITER_ = (typeof BB_TEST_MODE_ !== 'undefined' && BB_TEST_MODE_) ? 1500 : 600000;
 function props_() { return PropertiesService.getScriptProperties(); }
 function uidList_() { try { return JSON.parse(props_().getProperty('BB_UIDS') || '[]'); } catch (e) { return []; } }
 function getUser_(uid) {
@@ -141,9 +142,29 @@ function randHex_(n) {
   while (s.length < n) s += Utilities.getUuid().replace(/-/g, '');
   return s.slice(0, n);
 }
+function hexBytes_(hex) {
+  var out = []; hex = String(hex || '');
+  for (var i = 0; i + 1 < hex.length; i += 2) { var b = parseInt(hex.slice(i, i + 2), 16); if (!isFinite(b)) throw new Error('ملح التشفير غير صالح'); out.push(b > 127 ? b - 256 : b); }
+  return out;
+}
+function bytesHex_(bytes) { return bytes.map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join(''); }
+// RFC 8018 PBKDF2-HMAC-SHA256. Production uses 600k rounds; tests inject a reduced count.
+function pbkdf2Sha256_(pin, saltHex, iterations) {
+  var salt = hexBytes_(saltHex); salt.push(0, 0, 0, 1);
+  var u = Utilities.computeHmacSha256Signature(salt, String(pin), Utilities.Charset.UTF_8), t = u.slice();
+  for (var i = 1; i < iterations; i++) {
+    u = Utilities.computeHmacSha256Signature(u, String(pin), Utilities.Charset.UTF_8);
+    for (var j = 0; j < t.length; j++) t[j] = t[j] ^ u[j];
+  }
+  return bytesHex_(t);
+}
+function safeEqual_(a, b) {
+  a = String(a || ''); b = String(b || ''); if (a.length !== b.length) return false;
+  var diff = 0; for (var i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i); return diff === 0;
+}
 function newCred_(pin) {
-  var salt = randHex_(16);
-  return { scheme: 'v2', salt: salt, iter: PIN_ITER_, h: hashV2_(pin, salt, PIN_ITER_) };
+  var salt = randHex_(32);
+  return { scheme: 'pbkdf2-sha256', salt: salt, iter: PIN_ITER_, h: pbkdf2Sha256_(pin, salt, PIN_ITER_) };
 }
 // الحسابات القديمة (من الواجهة v14) كانت بتتجزّأ بخوارزمية غير قياسية. بنتحقق منها مرة واحدة ثم نرقّيها
 // نسخة حرفية من دالة الواجهة القديمة (غير قياسية عمداً للتوافق مع الأرقام السرية المحفوظة)
@@ -175,7 +196,8 @@ function legacySha_(str){const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x
 function verifyPin_(u, pin) {
   pin = normPin_(pin);
   if (!u.salt || !u.h) return false;
-  if (u.scheme === 'v2') return hashV2_(pin, u.salt, u.iter || PIN_ITER_) === u.h;
+  if (u.scheme === 'pbkdf2-sha256') return safeEqual_(pbkdf2Sha256_(pin, u.salt, u.iter || PIN_ITER_), u.h);
+  if (u.scheme === 'v2') return safeEqual_(hashV2_(pin, u.salt, u.iter || 1500), u.h);
   // حسابات مرحّلة من الواجهة القديمة: جرّب القياسي ثم القديم غير القياسي
   if (hashV2_(pin, u.salt, 3000) === u.h) return true;
   var h = legacySha_(u.salt + ':' + pin);
@@ -200,7 +222,7 @@ function checkCred_(uid, pin) {
     var ok = !!u && u.active !== false && verifyPin_(u, pin);
     if (!ok) { noteFail_(uid); throw new Error('اسم المستخدم أو الرقم السري غلط'); }
     CacheService.getScriptCache().remove(failKey_(uid));
-    if (u.scheme !== 'v2') {
+    if (u.scheme !== 'pbkdf2-sha256') {
       var c = newCred_(normPin_(pin));
       var f = getUser_(u.uid) || u; f.scheme = c.scheme; f.salt = c.salt; f.iter = c.iter; f.h = c.h; putUser_(f);
     }
