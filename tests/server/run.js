@@ -283,6 +283,26 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     const l = post({ fn: 'login', args: ['keep1', '111111'] }); ok(l.ok && l.data.token); ok(post({ fn: 'getData', token: l.data.token, args: [] }).ok);
     ok(!post({ fn: 'getData', args: [] }).ok); ok(!post({ fn: 'saveTx', token: 'x', args: [[]] }).ok); ok(!post({ fn: 'login', args: ['keep1', 'bad'] }).ok); ok(post({ fn: 'bootstrap' }).ok);
   });
+  await T('9l', 'البيانات والعهدة والصور ودفتر الأحداث مقيدة حسب دور المستخدم والمستلم', () => {
+    const S = fresh();
+    const a = issueTool(S, { who: 'Ahmed Elec' }), o = issueTool(S, { who: 'Omar Elec' });
+    S.call(S.tok.keep, 'saveCust', { id: 'cAhmed', no: 'A-1', date: '2026-12-20', who: 'Ahmed Elec', hand: 'Keeper One', lines: [{ name: 'Meter A', qty: 1, photo: 'photoA' }] });
+    S.call(S.tok.keep, 'saveCust', { id: 'cOmar', no: 'O-1', date: '2026-12-20', who: 'Omar Elec', hand: 'Keeper One', lines: [{ name: 'Meter O', qty: 1, photo: 'photoO' }] });
+    S.call(S.tok.keep, 'savePhoto', 'photoA', 'data:image/jpeg;base64,AAAA');
+    S.call(S.tok.keep, 'savePhoto', 'photoO', 'data:image/jpeg;base64,BBBB');
+    const ta = issue(S, { ref: 'A-ISSUE', recv: 'Ahmed Elec' }), to = issue(S, { ref: 'O-ISSUE', recv: 'Omar Elec' });
+    const own = S.call(S.tok.elec, 'getData');
+    ok(own.tools.length === 1 && own.tools[0].id === a && own.tools[0].who === 'Ahmed Elec');
+    ok(own.cust.length === 1 && own.cust[0].id === 'cAhmed');
+    ok(own.tx.some(x => x.id === ta.id) && !own.tx.some(x => x.id === to.id));
+    ok(own.past.length === 0 && own.hist.length === 0);
+    const photos = S.call(S.tok.elec, 'getPhotos', ['photoA', 'photoO']);
+    ok(!!photos.photoA && !photos.photoO);
+    const ledger = S.call(S.tok.elec, 'getCustodyLedger', '');
+    ok(ledger.length > 0 && ledger.every(x => x.to === 'Ahmed Elec' || x.from === 'Ahmed Elec'));
+    const view = S.call(S.tok.view, 'getData'); ok(view.tools.length === 0 && view.cust.length === 0);
+    S.fails(() => S.call(S.tok.view, 'getPhotos', ['photoA']), /FORBIDDEN/);
+  });
   // ---------- 10: التزامن وإعادة الإرسال ----------
   await T('10a', 'إعادة إرسال نفس الحركة (نفس id) = صف واحد بدون خطأ', () => {
     const S = fresh(); const t = S.tx({ qty: 2 }); S.call(S.tok.keep, 'saveTx', [t]); S.call(S.tok.keep, 'saveTx', [t]); S.call(S.tok.keep, 'saveTx', [t]); ok(S.rows().length === 1 && S.avail('00001', 'ABESO') === 8);
