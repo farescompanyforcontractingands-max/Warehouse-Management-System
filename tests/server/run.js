@@ -275,7 +275,7 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     ['x', 'héllo', 'مرحبا ✓ 😀', 'a'.repeat(100)].forEach(s => ok(/^[a-f0-9]{64}$/.test(S.c.legacySha_(s)), 'legacy SHA-256 output'));
     const legacy = [{ id: 'u1', name: 'Old Keeper', role: 'keeper', salt, h }];
     const done = S.c.migrateCore_(legacy); ok(done.length === 1);
-    const tk = S.c.login('oldkeeper', '٤٨٢١').token; ok(tk); ok(JSON.parse(S.env.props['BB_U_oldkeeper']).scheme === 'v2'); ok(S.c.login('oldkeeper', '4821').token);
+    const tk = S.c.login('oldkeeper', '٤٨٢١').token; ok(tk); ok(JSON.parse(S.env.props['BB_U_oldkeeper']).scheme === 'pbkdf2-sha256'); ok(S.c.login('oldkeeper', '4821').token);
     const before = S.c.allUsers_().length; S.c.migrateCore_(legacy); ok(S.c.allUsers_().length === before, 'الترحيل كرر حساباً موجوداً');
   });
   await T('9k', 'doPost: login/api بدون مفتاح مشترك، والرفض يرجع ok:false', () => {
@@ -302,6 +302,13 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     ok(ledger.length > 0 && ledger.every(x => x.to === 'Ahmed Elec' || x.from === 'Ahmed Elec'));
     const view = S.call(S.tok.view, 'getData'); ok(view.tools.length === 2 && view.cust.length === 0);
     S.fails(() => S.call(S.tok.view, 'getPhotos', ['photoA']), /FORBIDDEN/);
+  });
+  await T('9m', 'PBKDF2-HMAC-SHA256 مطابق لمتجهات RFC ويُستخدم لكل الحسابات الجديدة', () => {
+    const S = fresh();
+    ok(S.c.pbkdf2Sha256_('password', '73616c74', 1) === '120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b');
+    ok(S.c.pbkdf2Sha256_('password', '73616c74', 2) === 'ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43');
+    const c = S.c.newCred_('123456'); ok(c.scheme === 'pbkdf2-sha256' && c.iter === 1500);
+    ok(/PIN_ITER_\\s*=.*600000/.test(fs.readFileSync(CODE, 'utf8')), 'إعداد الإنتاج لازم يكون 600000 دورة');
   });
   // ---------- 10: التزامن وإعادة الإرسال ----------
   await T('10a', 'إعادة إرسال نفس الحركة (نفس id) = صف واحد بدون خطأ', () => {
