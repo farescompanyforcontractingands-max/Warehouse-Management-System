@@ -988,12 +988,12 @@ function settleVariance_(ctx, d) {
   if (!d || !ID_RE_.test(str_(d.ev)) || ['lost', 'reassign', 'dismiss'].indexOf(d.action) < 0) throw new Error('بيانات التسوية غير صالحة');
   var why = need_(d.reason, 'سبب التسوية', 300);
   if (why.length < 3) throw new Error('سبب التسوية لازم يكون واضح');
-  if (!validDate_(d.date)) throw new Error('تاريخ التسوية غير صحيح');
+  if (d.date !== undefined && d.date !== '' && !validDate_(d.date)) throw new Error('تاريخ التسوية غير صحيح');
   return locked_(function () {
     var all = ledgerRows_(), v = all.filter(function (e) { return e.ev === d.ev && /^variance/.test(e.type); })[0];
     if (!v) throw new Error('الفرق مش موجود');
     if (all.some(function (e) { return e.type === 'settle' && e.link === d.ev; })) throw new Error('الفرق ده اتسوّى قبل كده');
-    var date = d.date;
+    var date = d.date || today_();
     if (d.action === 'lost') lostCore_(ctx, { id: v.tool, reason: why, date: date }, d.ev);
     else if (d.action === 'reassign') {
       if (v.type !== 'variance-holder') throw new Error('إعادة التعيين متاحة لفروق الحائز فقط');
