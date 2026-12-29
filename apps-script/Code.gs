@@ -188,22 +188,24 @@ function noteFail_(uid) {
 // يتحقق من رقم سري لمستخدم مع قفل المحاولات (يُستخدم في الدخول وفي اعتماد الكهرباء بالرقم السري)
 function checkCred_(uid, pin) {
   uid = String(uid || '').toLowerCase();
-  if (lockedOut_(uid)) throw new Error('LOCKED: المحاولات كتير. جرّبي بعد 10 دقائق');
-  var u = /^[a-z0-9._-]{3,30}$/.test(uid) ? getUser_(uid) : null;
-  var ok = !!u && u.active !== false && verifyPin_(u, pin);
-  if (!ok) { noteFail_(uid); throw new Error('اسم المستخدم أو الرقم السري غلط'); }
-  CacheService.getScriptCache().remove(failKey_(uid));
-  if (u.scheme !== 'v2') { // ترقية تلقائية للتجزئة الجديدة
-    var c = newCred_(normPin_(pin));
-    locked_(function () { var f = getUser_(u.uid) || u; f.scheme = c.scheme; f.salt = c.salt; f.iter = c.iter; f.h = c.h; putUser_(f); });
-  }
-  return getUser_(u.uid) || u;
+  return locked_(function () {
+    if (lockedOut_(uid)) throw new Error('LOCKED: المحاولات كتير. جرّبي بعد 10 دقائق');
+    var u = /^[a-z0-9._-]{3,30}$/.test(uid) ? getUser_(uid) : null;
+    var ok = !!u && u.active !== false && verifyPin_(u, pin);
+    if (!ok) { noteFail_(uid); throw new Error('اسم المستخدم أو الرقم السري غلط'); }
+    CacheService.getScriptCache().remove(failKey_(uid));
+    if (u.scheme !== 'v2') {
+      var c = newCred_(normPin_(pin));
+      var f = getUser_(u.uid) || u; f.scheme = c.scheme; f.salt = c.salt; f.iter = c.iter; f.h = c.h; putUser_(f);
+    }
+    return getUser_(u.uid) || u;
+  });
 }
 function login(uid, pin) {
   guardBundle_();
   var u = checkCred_(uid, pin);
   var token = randHex_(48);
-  CacheService.getScriptCache().put('BB_S_' + token, JSON.stringify({ uid: u.uid, at: Date.now() }), SESSION_TTL_);
+  CacheService.getScriptCache().put('BB_S_' + token, JSON.stringify({ uid: u.uid, at: Date.now(), authVersion: u.authVersion || 1 }), SESSION_TTL_);
   audit_({ uid: u.uid, name: u.name, role: u.role }, 'login', u.uid, 'login', '', '', '');
   return { token: token, user: pubUser_(u), ttl: SESSION_TTL_ };
 }
@@ -213,6 +215,7 @@ function session_(token) {
   if (!raw) throw new Error('AUTH: سجّلي الدخول من جديد');
   var s = JSON.parse(raw), u = getUser_(s.uid);
   if (!u || u.active === false) throw new Error('AUTH: الحساب غير مفعّل');
+  if ((s.authVersion || 1) !== (u.authVersion || 1)) throw new Error('AUTH: تم تغيير بيانات الحساب. سجّل الدخول من جديد');
   return { uid: u.uid, name: u.name, role: u.role, recvName: u.recvName || '', token: token };
 }
 // معلومات عامة قبل الدخول (من غير أي بيانات تشغيل)
@@ -231,7 +234,7 @@ function createFirstAdminCore_(name, uid, pin) {
   if (!/^[a-z0-9._-]{3,30}$/.test(uid)) throw new Error('اسم المستخدم: حروف إنجليزية وأرقام فقط (3 إلى 30)');
   pin = normPin_(pin); checkNewPin_(pin); need_(name, 'الاسم', 60);
   var c = newCred_(pin);
-  putUser_({ uid: uid, name: str_(name), role: 'admin', recvName: '', active: true, scheme: c.scheme, salt: c.salt, iter: c.iter, h: c.h, created: now_(), createdBy: 'setup' });
+  putUser_({ uid: uid, name: str_(name), role: 'admin', recvName: '', active: true, authVersion: 1, scheme: c.scheme, salt: c.salt, iter: c.iter, h: c.h, created: now_(), createdBy: 'setup' });
   p.setProperty('BB_ADMIN_SETUP', now_());
   audit_({ uid: uid, name: str_(name), role: 'admin' }, 'setupAdmin', uid, 'create-first-admin', '', { uid: uid }, '');
   return uid;
@@ -294,10 +297,13 @@ function migrateCore2_(list) {
   list.forEach(function (o) {
     if (!o || !o.name || !o.salt || !o.h || ROLES_.indexOf(o.role) < 0) return;
     var base = String(o.name).toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 24) || 'user';
+    var legacyKey = sha_(String(o.name) + '|' + o.role + '|' + o.salt + '|' + o.h);
+    var existing = allUsers_().filter(function (u) { return u.legacyKey === legacyKey || (u.name === String(o.name).slice(0, 60) && u.role === o.role && u.salt === String(o.salt) && u.h === String(o.h)); })[0];
+    if (existing) { done.push(existing.uid + ' (' + existing.role + ') - already migrated'); if (existing.role === 'admin') hasAdmin = true; return; }
     var uid = base, n = 1;
-    while (getUser_(uid)) { n++; uid = base + n; }
+    while (getUser_(uid)) { n++; uid = (base + n).slice(0, 30); }
     if (uid.length < 3) uid = (uid + 'usr').slice(0, 30);
-    putUser_({ uid: uid, name: String(o.name).slice(0, 60), role: o.role, recvName: '', active: true, scheme: 'legacy', salt: String(o.salt), h: String(o.h), created: now_(), createdBy: 'migrate' });
+    putUser_({ uid: uid, name: String(o.name).slice(0, 60), role: o.role, recvName: '', active: true, authVersion: 1, legacyKey: legacyKey, scheme: 'legacy', salt: String(o.salt), h: String(o.h), created: now_(), createdBy: 'migrate' });
     if (o.role === 'admin') hasAdmin = true;
     done.push(uid + ' (' + o.role + ')');
   });
@@ -322,7 +328,8 @@ function saveUser_(ctx, d) {
       var c = newCred_(pin);
       u = { uid: uid, scheme: c.scheme, salt: c.salt, iter: c.iter, h: c.h, created: now_(), createdBy: ctx.uid };
     } else if (u.role === 'admin' && d.role !== 'admin' && adminCount_() <= 1) throw new Error('مينفعش تشيلي آخر مدير');
-    u.name = str_(d.name); u.role = d.role; u.recvName = str_(d.recvName); if (u.active === undefined) u.active = true;
+    if (u.role !== d.role) u.authVersion = (u.authVersion || 1) + 1;
+    u.name = str_(d.name); u.role = d.role; u.recvName = str_(d.recvName); if (u.active === undefined) u.active = true; if (!u.authVersion) u.authVersion = 1;
     putUser_(u);
     audit_(ctx, 'saveUser', uid, before ? 'update' : 'create', before, pubUser_(u), '');
     return listUsers_(ctx);
@@ -334,7 +341,8 @@ function setUserActive_(ctx, uid, active) {
     var u = getUser_(String(uid || '').toLowerCase());
     if (!u) throw new Error('المستخدم مش موجود');
     if (!active && u.role === 'admin' && adminCount_() <= 1) throw new Error('مينفعش توقفي آخر مدير');
-    u.active = !!active; putUser_(u);
+    if (u.active !== !!active) u.authVersion = (u.authVersion || 1) + 1;
+    u.active = !!active; if (!u.authVersion) u.authVersion = 1; putUser_(u);
     audit_(ctx, 'setUserActive', u.uid, active ? 'enable' : 'disable', '', '', '');
     return listUsers_(ctx);
   });
@@ -344,7 +352,7 @@ function resetUserPin_(ctx, uid, newPin) {
     var u = getUser_(String(uid || '').toLowerCase());
     if (!u) throw new Error('المستخدم مش موجود');
     var pin = normPin_(newPin); checkNewPin_(pin);
-    var c = newCred_(pin); u.scheme = c.scheme; u.salt = c.salt; u.iter = c.iter; u.h = c.h; putUser_(u);
+    var c = newCred_(pin); u.scheme = c.scheme; u.salt = c.salt; u.iter = c.iter; u.h = c.h; u.authVersion = (u.authVersion || 1) + 1; putUser_(u);
     CacheService.getScriptCache().remove(failKey_(u.uid));
     audit_(ctx, 'resetUserPin', u.uid, 'reset-pin', '', '', '');
     return true;
@@ -356,7 +364,7 @@ function changeOwnPin_(ctx, oldPin, newPin) {
   var pin = normPin_(newPin); checkNewPin_(pin);
   var c = newCred_(pin);
   return locked_(function () {
-    var f = getUser_(ctx.uid); f.scheme = c.scheme; f.salt = c.salt; f.iter = c.iter; f.h = c.h; putUser_(f);
+    var f = getUser_(ctx.uid); f.scheme = c.scheme; f.salt = c.salt; f.iter = c.iter; f.h = c.h; f.authVersion = (f.authVersion || 1) + 1; putUser_(f);
     audit_(ctx, 'changeOwnPin', u.uid, 'change-pin', '', '', '');
     return true;
   });
@@ -461,9 +469,9 @@ function writeTx_(ctx, s, row, t, sigs) {
   values.push('BENBAN|ITEM|' + t.item, safe_(t.id)); // P, Q
   s.getRange(row, 3).setNumberFormat('@');
   s.getRange(row, 6, 1, 10).setNumberFormat('@');
-  s.getRange(row, 1, 1, ID_COL).setValues([values]);
   var head = s.getRange(1, ID_COL + 1, 1, LAST_COL - ID_COL);
   if (s.getRange(1, ID_COL + 1).getValue() === '') head.setValues([['Entered_By', 'Entered_At', 'WSig_By', 'WSig_At', 'WSig_Method', 'ESig_By', 'ESig_At', 'ESig_Method', 'Void_Link']]);
+  s.getRange(row, 1, 1, ID_COL).setValues([values]);
   s.getRange(row, ID_COL + 1, 1, 2).setValues([[safe_(ctx.name + ' (' + ctx.uid + ')'), now_().slice(0, 16)]]);
 }
 // صف فاضي في App_Transactions وقصاده صف معادلات سليم في Transactions
@@ -482,7 +490,7 @@ function freeRows_(s, count) {
 function writeAll_(ctx, s, rows, list, sigsOf) {
   var written = [];
   try {
-    list.forEach(function (t, i) { writeTx_(ctx, s, rows[i], t, sigsOf(t)); written.push(rows[i]); });
+    list.forEach(function (t, i) { written.push(rows[i]); writeTx_(ctx, s, rows[i], t, sigsOf(t)); });
   } catch (e) {
     written.forEach(function (r) { s.getRange(r, 1, 1, LAST_COL).clearContent(); });
     throw new Error('فشلت الكتابة ولم يتم تسجيل أي حركة: ' + (e && e.message || e));
@@ -579,8 +587,12 @@ function checkTransfers_(list) {
 // منع تكرار نفس (Ref + النوع + الصنف + المخزن + السيريال). الصرف والمرتجع على نفس الـ Ref مسموحين (نوع مختلف)
 function dupKey_(ref, type, item, wh, serial) { return [str_(ref).toUpperCase(), str_(type), id_(item), str_(wh), str_(serial)].join('|'); }
 function checkDup_(fresh) {
-  var seen = {};
-  rows_(TX, TX_FIRST, 15).forEach(function (r) { if (str_(r[5]) !== '') seen[dupKey_(r[5], r[1], r[2], r[3], r[11])] = 1; });
+  var seen = {}, meta = sh_(APP).getRange(APP_FIRST, ID_COL, ROWS, 10).getValues();
+  rows_(TX, TX_FIRST, 15).forEach(function (r, k) {
+    var voidLink = k < meta.length ? str_(meta[k][9]) : '';
+    if (/^VOIDED_BY:/.test(voidLink) || /^VOID_OF:/.test(voidLink)) return;
+    if (str_(r[5]) !== '') seen[dupKey_(r[5], r[1], r[2], r[3], r[11])] = 1;
+  });
   fresh.forEach(function (t) {
     if (str_(t.ref) === '' || /^VOID:/.test(str_(t.xref))) return;
     var k = dupKey_(t.ref, t.type, t.item, t.wh, t.serial);
@@ -679,10 +691,10 @@ function updateTx_(ctx, ids, p) {
     rows.forEach(function (row, i) {
       var cur = s.getRange(row, 1, 1, LAST_COL).getValues()[0];
       if (str_(cur[C_VOID - 1])) throw new Error('الحركة دي ملغاة');
-      var signed = /^Yes/.test(str_(cur[6])) && NEED_SIGN_[str_(cur[1])] || /^Yes/.test(str_(cur[7])) && NEED_SIGN_[str_(cur[1])] && str_(cur[C_EBY - 1]);
-      var keyEdit = p.date || typeof p.ref === 'string' || typeof p.recv === 'string' || typeof p.hand === 'string';
-      if (signed && keyEdit && (p.date && p.date !== str_(cur[0]) || typeof p.ref === 'string' && p.ref !== str_(cur[5]) || typeof p.recv === 'string' && p.recv !== str_(cur[8]) || typeof p.hand === 'string' && p.hand !== str_(cur[9])))
-        throw new Error('الحركة موقّعة: مينفعش تعدّلي التاريخ أو الإذن أو المستلم/المسلّم بعد التوقيع. الغيها بحركة عكسية وسجلي جديدة');
+      var signed = NEED_SIGN_[str_(cur[1])] && (/^Yes/.test(str_(cur[6])) || /^Yes/.test(str_(cur[7])));
+      var protectedFields = { date: 0, ref: 5, recv: 8, hand: 9, serial: 11, loc: 12, notes: 14 };
+      if (signed && Object.keys(protectedFields).some(function (k) { return p[k] !== undefined && String(p[k]) !== str_(cur[protectedFields[k]]); }))
+        throw new Error('الحركة موقّعة: لا يمكن تعديل بياناتها بعد التوقيع. ألغِها بحركة عكسية وسجّل حركة جديدة');
       var before = cur.slice(0, 15).map(str_);
       if (p.date) s.getRange(row, 1).setValue(date_(p.date));
       if (i === 0 && ['ABESO', 'AESO'].indexOf(p.wh) >= 0 && str_(cur[3]) === '') s.getRange(row, 4).setValue(p.wh);
@@ -976,11 +988,12 @@ function settleVariance_(ctx, d) {
   if (!d || !ID_RE_.test(str_(d.ev)) || ['lost', 'reassign', 'dismiss'].indexOf(d.action) < 0) throw new Error('بيانات التسوية غير صالحة');
   var why = need_(d.reason, 'سبب التسوية', 300);
   if (why.length < 3) throw new Error('سبب التسوية لازم يكون واضح');
+  if (!validDate_(d.date)) throw new Error('تاريخ التسوية غير صحيح');
   return locked_(function () {
     var all = ledgerRows_(), v = all.filter(function (e) { return e.ev === d.ev && /^variance/.test(e.type); })[0];
     if (!v) throw new Error('الفرق مش موجود');
     if (all.some(function (e) { return e.type === 'settle' && e.link === d.ev; })) throw new Error('الفرق ده اتسوّى قبل كده');
-    var date = validDate_(d.date) ? d.date : today_();
+    var date = d.date;
     if (d.action === 'lost') lostCore_(ctx, { id: v.tool, reason: why, date: date }, d.ev);
     else if (d.action === 'reassign') {
       if (v.type !== 'variance-holder') throw new Error('إعادة التعيين متاحة لفروق الحائز فقط');
