@@ -359,12 +359,12 @@ function resetUserPin_(ctx, uid, newPin) {
   });
 }
 function changeOwnPin_(ctx, oldPin, newPin) {
-  var u = getUser_(ctx.uid);
-  if (!u || !verifyPin_(u, oldPin)) { noteFail_(ctx.uid); throw new Error('الرقم السري الحالي غلط'); }
-  var pin = normPin_(newPin); checkNewPin_(pin);
-  var c = newCred_(pin);
   return locked_(function () {
-    var f = getUser_(ctx.uid); f.scheme = c.scheme; f.salt = c.salt; f.iter = c.iter; f.h = c.h; f.authVersion = (f.authVersion || 1) + 1; putUser_(f);
+    var u = getUser_(ctx.uid);
+    if (!u || !verifyPin_(u, oldPin)) { noteFail_(ctx.uid); throw new Error('الرقم السري الحالي غلط'); }
+    var pin = normPin_(newPin); checkNewPin_(pin);
+    var c = newCred_(pin), f = getUser_(ctx.uid);
+    f.scheme = c.scheme; f.salt = c.salt; f.iter = c.iter; f.h = c.h; f.authVersion = (f.authVersion || 1) + 1; putUser_(f);
     audit_(ctx, 'changeOwnPin', u.uid, 'change-pin', '', '', '');
     return true;
   });
