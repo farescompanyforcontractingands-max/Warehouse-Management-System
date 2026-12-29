@@ -58,6 +58,7 @@ function load(env, codePath) {
   const cacheOf = (store) => ({ get: k => { const e = store[k]; if (!e) return null; if (e.exp <= E.now) { delete store[k]; return null; } return e.v; }, put: (k, v, ttl) => { store[k] = { v: String(v), exp: E.now + (ttl || 600) * 1000 }; }, remove: k => { delete store[k]; } });
   const fmt = (d, tz, f) => { const x = new Date(d.getTime() + 2 * 3600e3), p = n => String(n).padStart(2, '0'); const Y = x.getUTCFullYear(), M = p(x.getUTCMonth() + 1), D = p(x.getUTCDate()), h = p(x.getUTCHours()), m = p(x.getUTCMinutes()), s = p(x.getUTCSeconds()); return f.replace('yyyy', Y).replace('MM', M).replace('dd', D).replace('HH', h).replace('mm', m).replace('ss', s); };
   const ctx = {
+    BB_TEST_MODE_: true,
     console, Date: FDate, JSON, Math, Number, String, Array, Object, RegExp, Error, isFinite, parseInt, parseFloat, encodeURIComponent, unescape,
     SpreadsheetApp: {
       getActiveSpreadsheet: () => ({ getSheetByName: n => E.sheets[n] || null, insertSheet: n => { if (E.sheets[n]) throw new Error('exists ' + n); if (!E.lockHeld && !E.allowUnlockedWrites) throw new Error('INSERT_WITHOUT_LOCK'); return E.insertSheet(n); }, getSpreadsheetTimeZone: () => 'Africa/Cairo', getSheets: () => Object.values(E.sheets) }),
@@ -71,7 +72,8 @@ function load(env, codePath) {
     Utilities: {
       getUuid: () => crypto.randomUUID(), formatDate: fmt, parseDate: (s) => new Date(s + 'T00:00:00Z'),
       DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
-      computeDigest: (alg, s) => Array.from(crypto.createHash('sha256').update(s, 'utf8').digest()).map(b => b > 127 ? b - 256 : b)
+      computeDigest: (alg, s) => Array.from(crypto.createHash('sha256').update(s, 'utf8').digest()).map(b => b > 127 ? b - 256 : b),
+      computeHmacSha256Signature: (value, key) => { const v = Array.isArray(value) ? Buffer.from(value.map(b => (b + 256) % 256)) : Buffer.from(String(value), 'utf8'); const k = Array.isArray(key) ? Buffer.from(key.map(b => (b + 256) % 256)) : Buffer.from(String(key), 'utf8'); return Array.from(crypto.createHmac('sha256', k).update(v).digest()).map(b => b > 127 ? b - 256 : b); }
     },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ text: s, setMimeType() { return this; } }) },
     HtmlService: { createHtmlOutputFromFile: () => ({ setTitle() { return this; }, addMetaTag() { return this; } }) }
