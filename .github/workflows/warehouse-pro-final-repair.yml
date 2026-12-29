@@ -26,7 +26,7 @@ jobs:
           node-version: 20
 
       - name: Check Apps Script syntax
-        run: node --check apps-script/Code.gs
+        run: node --check < apps-script/Code.gs
 
       - name: Run server regression tests
         run: node tests/server/run.js
@@ -41,5 +41,5 @@ jobs:
           python build-appsscript-page.py
           python build-appsscript.py
           cd ..
-          node --check apps-script/Code_single.gs
+          node --check < apps-script/Code_single.gs
           node -e "const fs=require('fs');const s=fs.readFileSync('apps-script/Code_single.gs','utf8');if(!s.includes('function api(token, fn, args)')||!s.includes('var BB_SINGLE_ = true'))process.exit(1);console.log('single-file bundle contains v15 API and single-file guard')"
