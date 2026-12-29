@@ -1,5 +1,5 @@
-// Warehouse Pro: one-file Apps Script bundle
-// Use this file OR Code.gs + Index.html, never both.
+// مخازن بنبان: الربط بين البرنامج والشيت
+// ملف واحد جاهز: لا تستخدميه مع Code.gs (استخدمي واحد بس)
 var BB_SINGLE_ = true;
 function doGet() {
   guardBundle_();
