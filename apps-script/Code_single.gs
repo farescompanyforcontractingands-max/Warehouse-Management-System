@@ -1138,7 +1138,7 @@ function doPost(e) {
   }
 }
 
-// ===== Embedded Warehouse Pro UI =====
+// ===== الواجهة (Index.html) مدمجة هنا – لا تعدّلي هذا الجزء =====
 var PAGE_B64_ = [
 'PCFkb2N0eXBlIGh0bWw+CjxodG1sIGxhbmc9ImFyIiBkaXI9InJ0bCI+CjxoZWFkPgo8bWV0YSBjaGFyc2V0PSJ1dGYtOCI+CjxzdHlsZT5ib2R5e21hcmdp',
 'bjowfVtoaWRkZW5de2Rpc3BsYXk6bm9uZSFpbXBvcnRhbnR9PC9zdHlsZT4KPHRpdGxlPldhcmVob3VzZSBQcm88L3RpdGxlPgo8bWV0YSBuYW1lPSJhcHAt',
