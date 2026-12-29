@@ -246,7 +246,7 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     assert.deepStrictEqual(pub, ['api', 'bootstrap', 'doGet', 'doPost', 'login', 'migrateLegacyUsers', 'onOpen', 'resetAdminPin', 'setupAdmin'], pub.join());
   });
   await T('9d', 'دوال المحرر (setupAdmin/reset/migrate) مرفوضة لو نُفِّذت من زائر الويب', () => {
-    const S = fresh(); S.env.emails.active = ''; ['setupAdmin', 'resetAdminPin', 'migrateLegacyUsers'].forEach(f => S.fails(() => S.c[f](), /للمحرر/)); S.env.emails.active = 'visitor@x.test'; S.fails(() => S.c.migrateLegacyUsers(), /للمحرر/);
+    const S = fresh(); S.env.emails.active = ''; ['setupAdmin', 'resetAdminPin', 'migrateLegacyUsers'].forEach(f => S.fails(() => S.c[f](), /للمحرر/)); S.env.emails.active = 'visitor@x.test'; S.fails(() => S.c.migrateLegacyUsers(), /للمحرر/); S.fails(() => S.c.api(S.tok.admin, 'benchmarkPinHash', []), /FORBIDDEN/);
   });
   await T('9e', 'getData لا يرجّع أي هاش/ملح، ولا مستخدمين، ويحمل هوية المستخدم', () => {
     const S = fresh(); const g = S.call(S.tok.view, 'getData'); const j = JSON.stringify(g); ok(!/"salt"|"h":|scheme|BB_U_/.test(j) && g.brand.users === '' && g.me.uid === 'view1' && g.me.role === 'viewer');
