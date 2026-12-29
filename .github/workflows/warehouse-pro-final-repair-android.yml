@@ -53,6 +53,17 @@ jobs:
           console.log('single-file bundle contains v15 API, authenticated shim and role-specific signing UI');
           NODE
 
+      - name: Upload generated web and Apps Script source bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: Warehouse-Pro-v15-Source-Bundles
+          path: |
+            web/
+            apps-script/Code_single.gs
+            apps-script/Index.generated.html
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
