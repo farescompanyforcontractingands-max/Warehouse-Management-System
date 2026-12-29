@@ -46,7 +46,7 @@ const hd=(date,month)=>{if(/^\d{4}-\d{2}-\d{2}$/.test(date)){if(date>OD0&&+date.
 const hdx=h=>{const n=hd(h.date,h.month);return {...h,date:n,fix:n!==h.date&&/^\d{4}-\d{2}-\d{2}$/.test(h.date)?h.date:''}};
 let hist=BASE.hist.map(([wh,month,date,type,item,qty,serial,loc,ref])=>({...hdx({wh,month,date}),type,item,qty,serial,loc,ref,hist:true}));
 let db=null,dl=null,online=false,ready=false,first=true,view='dash',filter='',stream=null;
-const DEFBRAND={company:'TotalEnergies - Benban',title:'مخازن بنبان',logo:''};
+const DEFBRAND={company:'TotalEnergies - Benban',title:'Warehouse Pro',logo:''};
 let brand={...DEFBRAND},dirty=false;
 const logoOk=l=>/^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(l||'')?l:'';
 const setBrand=d=>{brand={company:d?.company||DEFBRAND.company,title:d?.title||DEFBRAND.title,logo:logoOk(d?.logo),prefs:typeof d?.prefs==='string'?d.prefs:'',users:typeof d?.users==='string'?d.users:''};document.title=brand.title;window.__prefs=brand.prefs;window.__users=brand.users;window.BBP&&BBP.load();window.BBU&&BBU.load()};
