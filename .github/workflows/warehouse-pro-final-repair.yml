@@ -48,6 +48,7 @@ jobs:
           python build-appsscript-page.py
           python build-appsscript.py
           cd ..
+          git diff --exit-code -- apps-script/Code_single.gs
           node --check < apps-script/Code_single.gs
           node <<'NODE'
           const fs=require('fs');
