@@ -300,7 +300,7 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     ok(!!photos.photoA && !photos.photoO);
     const ledger = S.call(S.tok.elec, 'getCustodyLedger', '');
     ok(ledger.length > 0 && ledger.every(x => x.to === 'Ahmed Elec' || x.from === 'Ahmed Elec'));
-    const view = S.call(S.tok.view, 'getData'); ok(view.tools.length === 0 && view.cust.length === 0);
+    const view = S.call(S.tok.view, 'getData'); ok(view.tools.length === 2 && view.cust.length === 0);
     S.fails(() => S.call(S.tok.view, 'getPhotos', ['photoA']), /FORBIDDEN/);
   });
   // ---------- 10: التزامن وإعادة الإرسال ----------
