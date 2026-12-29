@@ -111,7 +111,7 @@ const addTx=t=>write('tx',uid('t'),full(t));
 
 function refresh(){const p=chain.then(()=>call('getData')).then(d=>{apply(d);ready=true;changed()},fail);chain=p.catch(()=>{});return p}
 async function boot(){
-  if(GS){online=true;ready=false;render();await refresh();setInterval(()=>{if(!document.hidden&&!$('#dlg').open)refresh()},60000);return}
+  if(GS){online=true;ready=false;render();if(window.WPAuthReady)await window.WPAuthReady;if(!window.WPApi?.authenticated())return;await refresh();setInterval(()=>{if(!document.hidden&&!$('#dlg').open)refresh()},60000);return}
   try{if(window.claude){db=await claude.use('db');dl=await claude.use('downloads')}}catch(e){}
   if(!db){try{pastDocs=JSON.parse(localStorage.getItem('bb-past')||'[]')}catch(e){}try{setBrand(JSON.parse(localStorage.getItem('bb-brand')))}catch(e){}try{Object.assign(extra,JSON.parse(localStorage.getItem('bb-data')||'{}'))}catch(e){}compute();ready=true;render(true);return}
   online=true;compute();render();
@@ -1081,105 +1081,77 @@ applyCss();loadPhotos();load();setTimeout(ovAll,0);
 })();
 </script>
 <script>
-/* ===== users, roles and PIN login ===== */
+/* ===== server-backed users, roles and login ===== */
 (function(){
 const $=(s,r=document)=>r.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const ROLES={admin:'مدير',keeper:'أمين مخزن',viewer:'مشاهدة فقط'};
+const ROLE={admin:'مدير',keeper:'أمين مخزن',electrical:'مستلم كهرباء',viewer:'مشاهدة فقط'};
 const VIEW_PG=['dash','items','stock','bal','log','rep','tcat','labels','print'];
-function legacySha256(str){const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
-  const b=[...new TextEncoder().encode(str)],l=b.length*8;b.push(0x80);while(b.length%64!==56)b.push(0);for(let i=7;i>=0;i--)b.push(i>3?0:(l>>>(i*8))&255);
-  let h=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];const r=(x,n)=>(x>>>n)|(x<<(32-n));
-  for(let o=0;o<b.length;o+=64){const w=[];for(let i=0;i<16;i++)w[i]=(b[o+4*i]<<24)|(b[o+4*i+1]<<16)|(b[o+4*i+2]<<8)|b[o+4*i+3];
-    for(let i=16;i<64;i++){const s0=r(w[i-15],7)^r(w[i-15],18)^(w[i-15]>>>3),s1=r(w[i-2],17)^r(w[i-2],19)^(w[i-2]>>>10);w[i]=(w[i-16]+s0+w[i-7]+s1)|0}
-    let[a,c,d,e,f,g,hh,j]=h;for(let i=0;i<64;i++){const S1=r(e,6)^r(e,11)^r(e,25),ch=(e&f)^(~e&g),t1=(j+S1+ch+K[i]+w[i])|0,S0=r(a,2)^r(a,13)^r(a,22),mj=(a&c)^(a&d)^(c&d),t2=(S0+mj)|0;j=hh;hh=g;g=f;f=e;e=(d+t1)|0;d=c;c=a;a=(t1+t2)|0}
-    h=[h[0]+a|0,h[1]+c|0,h[2]+d|0,h[3]+e|0,h[4]+f|0,h[5]+g|0,h[6]+hh|0,h[7]+j|0]}
-  return h.map(x=>(x>>>0).toString(16).padStart(8,'0')).join('')}
-function sha256(str){const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
-  const b=[...new TextEncoder().encode(str)],l=b.length*8;b.push(0x80);while(b.length%64!==56)b.push(0);for(let i=7;i>=0;i--)b.push(i>3?0:(l>>>(i*8))&255);
-  let h=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];const r=(x,n)=>(x>>>n)|(x<<(32-n));
-  for(let o=0;o<b.length;o+=64){const w=[];for(let i=0;i<16;i++)w[i]=(b[o+4*i]<<24)|(b[o+4*i+1]<<16)|(b[o+4*i+2]<<8)|b[o+4*i+3];
-    for(let i=16;i<64;i++){const s0=r(w[i-15],7)^r(w[i-15],18)^(w[i-15]>>>3),s1=r(w[i-2],17)^r(w[i-2],19)^(w[i-2]>>>10);w[i]=(w[i-16]+s0+w[i-7]+s1)|0}
-    let[a,bb,c,d,e,f,g,hh]=h;for(let i=0;i<64;i++){const S1=r(e,6)^r(e,11)^r(e,25),ch=(e&f)^(~e&g),t1=(hh+S1+ch+K[i]+w[i])|0,S0=r(a,2)^r(a,13)^r(a,22),mj=(a&bb)^(a&c)^(bb&c),t2=(S0+mj)|0;hh=g;g=f;f=e;e=(d+t1)|0;d=c;c=bb;bb=a;a=(t1+t2)|0}
-    h=[h[0]+a|0,h[1]+bb|0,h[2]+c|0,h[3]+d|0,h[4]+e|0,h[5]+f|0,h[6]+g|0,h[7]+hh|0]}
-  return h.map(x=>(x>>>0).toString(16).padStart(8,'0')).join('')}
-const hashPin=(pin,salt)=>{let h=sha256(salt+':'+pin);for(let i=0;i<3000;i++)h=sha256(h+salt+pin);return h};
-const pinMatches=(pin,u)=>{pin=normPin(pin);return hashPin(pin,u.salt)===u.h||legacyHashPin(pin,u.salt)===u.h};
-const legacyHashPin=(pin,salt)=>{let h=legacySha256(salt+':'+pin);for(let i=0;i<3000;i++)h=legacySha256(h+salt+pin);return h};
-const normPin=p=>String(p??'').replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)>1775?d.charCodeAt(0)-1776:d.charCodeAt(0)-1632));
-const rnd=()=>[...crypto.getRandomValues(new Uint8Array(8))].map(x=>x.toString(16).padStart(2,'0')).join('');
-let U=[],known=false,me=null,fails=0,lockUntil=0;
-const parse=s=>{try{const a=JSON.parse(s||'[]');return Array.isArray(a)?a.filter(u=>u&&u.id&&u.name&&ROLES[u.role]&&u.h&&u.salt).map(u=>({id:String(u.id),name:String(u.name).slice(0,60),role:u.role,salt:String(u.salt),h:String(u.h)})):[]}catch(e){return[]}};
-function session(){try{const s=sessionStorage.getItem('bb-sess');if(s)return s;const r=JSON.parse(localStorage.getItem('bb-rem')||'null');if(r&&r.exp>Date.now())return r.id}catch(e){}return null}
-function checkSession(){const id=session();me=U.find(u=>u.id===id)||null;if(!me&&id){try{sessionStorage.removeItem('bb-sess');localStorage.removeItem('bb-rem')}catch(e){}}}
-let lastSig='',wasKnown=false;
-const sigOf=()=>U.map(u=>u.id+u.role+u.h).join(',')+'|'+(me?me.id+me.role:'');
-function load(){U=parse(window.__users);known=true;checkSession();const sg=sigOf(),ch=sg!==lastSig||!wasKnown;lastSig=sg;wasKnown=true;if(ch||!gateEl)gate();if(ch&&(U.length||me))document.dispatchEvent(new Event('bbp'))}
-const need=()=>U.length>0;
-const role=()=>me?me.role:(need()?'none':'admin');
-const B={load,
-  can(a){if(!need())return true;if(a==='admin')return role()==='admin';return role()==='admin'||role()==='keeper'},
-  page(k){const r=role();if(r==='admin'||r==='none'&&false)return true;if(!need())return true;if(r==='keeper')return k!=='settings';if(r==='viewer')return VIEW_PG.includes(k);return false},
-  pages(l){return need()?l.filter(p=>B.page(p[0])):l},
-  user:()=>me,
-  selfPin(s){if(!me)return false;let n;try{n=JSON.parse(s||'[]')}catch(e){return false}if(!Array.isArray(n)||n.length!==U.length)return false;return U.every(u=>{const x=n.find(y=>y&&y.id===u.id);return x&&x.name===u.name&&x.role===u.role&&(u.id===me.id||(x.h===u.h&&x.salt===u.salt))})},
-  navHtml(){return need()&&me?`<button data-me="1"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>${esc(me.name)} · ${ROLES[me.role]}</button>`:''},
-  html(){return role()==='admin'?'<div class="card" id="users" style="max-width:860px;margin-bottom:14px">'+inner()+'</div>':''},
-  me:openMe};
+let me=window.WPApi.user(),gateEl=null,started=false;
+function overlay(html){if(!gateEl){gateEl=document.createElement('div');gateEl.className='bbu-gate';document.body.appendChild(gateEl)}gateEl.innerHTML='<div class="bbu-box">'+html+'</div>';return gateEl}
+function showConfig(error){
+  const el=overlay('<h2 style="margin:0">ربط Warehouse Pro بالشيت</h2><p class="mut">أدخل رابط Google Apps Script المنشور كـ Web App وينتهي بـ <bdi>/exec</bdi>. لا يوجد مفتاح مشترك.</p><form id="wpConfig"><label>رابط Web App<input name="url" type="url" required placeholder="https://script.google.com/macros/s/.../exec" value="'+esc(WPApi.url())+'" style="direction:ltr"></label><div id="wpErr" style="color:var(--bad);min-height:1.4em">'+esc(error||'')+'</div><button class="btn pri">حفظ والتحقق</button></form>');
+  el.querySelector('#wpConfig').onsubmit=async e=>{e.preventDefault();const url=e.target.url.value.trim(),err=el.querySelector('#wpErr');if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(url)){err.textContent='الرابط غير صحيح. استخدم رابط Web App المنتهي بـ /exec';return}WPApi.configure(url);err.textContent='جاري التحقق من الاتصال…';await start(true)};
+}
+function showSetup(data){
+  const el=overlay('<h2 style="margin:0">إعداد المدير الأول مطلوب</h2><p>لم يتم إنشاء حساب المدير الرئيسي بعد. من Google Sheet افتح قائمة <b>Warehouse Pro</b> ثم اختر <b>إنشاء المدير الأول (مرة واحدة)</b>. بعد إنشاء الحساب ارجع هنا وسجّل الدخول.</p><p class="mut">لو القائمة غير ظاهرة، أعد تحميل ملف Google Sheet أو افتح محرر Apps Script وشغّل إجراء الإعداد المخصص من قائمة البرنامج.</p><div class="row"><button class="btn pri" id="wpRetry">إعادة التحقق</button><button class="btn" id="wpUrl">تغيير رابط الربط</button></div>');
+  el.querySelector('#wpRetry').onclick=()=>start(true);el.querySelector('#wpUrl').onclick=()=>showConfig('');
+}
+function showLogin(error){
+  const el=overlay('<h2 style="margin:0">تسجيل الدخول</h2><p class="mut">استخدم اسم المستخدم والرقم السري الذي أنشأه مدير النظام.</p><form id="wpLogin" class="form"><label>اسم المستخدم<input name="uid" autocomplete="username" required maxlength="30" style="direction:ltr"></label><label>الرقم السري<input name="pin" type="password" inputmode="numeric" autocomplete="current-password" required minlength="6" maxlength="12"></label><label class="chk" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="remember" style="width:auto"> تذكرني على هذا الجهاز</label><div id="wpErr" style="color:var(--bad);font-weight:700;min-height:1.4em">'+esc(error||'')+'</div><button class="btn pri">دخول</button><button type="button" class="btn" id="wpChangeUrl">تغيير رابط الربط</button></form>');
+  const form=el.querySelector('#wpLogin');form.uid.focus();form.onsubmit=async e=>{e.preventDefault();const err=el.querySelector('#wpErr'),btn=form.querySelector('button[type="submit"],button:not([type])');err.textContent='';btn.disabled=true;try{const result=await WPApi.login(form.uid.value.trim(),form.pin.value,form.remember.checked);me=result.user;await WPApi.call('getData',[]);gateEl?.remove();gateEl=null;WPApi.resolve();document.dispatchEvent(new Event('bbp-login'))}catch(x){err.textContent=String(x?.message||x);btn.disabled=false}};
+  el.querySelector('#wpChangeUrl').onclick=()=>showConfig('');
+}
+async function start(retry){
+  if(started&&!retry)return;started=true;
+  if(!WPApi.url()){showConfig('');return}
+  try{
+    const info=await WPApi.bootstrap();
+    if(info.needsSetup){showSetup(info);return}
+    if(WPApi.authenticated()){
+      try{await WPApi.call('getData',[]);me=WPApi.user();gateEl?.remove();gateEl=null;WPApi.resolve();return}
+      catch(e){WPApi.clearAuth()}
+    }
+    showLogin('');
+  }catch(e){showConfig(e?.message||'تعذر الاتصال')}
+}
+function refreshUsers(){
+  const list=$('#wpUserList');if(!list||!me||me.role!=='admin')return;
+  WPApi.call('listUsers',[]).then(users=>{
+    const target=$('#wpUserList');if(!target)return;
+    target.innerHTML=(users||[]).map(u=>'<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 0"><div><b>'+esc(u.name)+'</b><div class="mut">'+esc(u.uid)+' · '+esc(ROLE[u.role]||u.role)+' · '+(u.active?'نشط':'موقوف')+(u.recvName?' · '+esc(u.recvName):'')+'</div></div><div class="row"><button type="button" class="btn" data-wp-reset="'+esc(u.uid)+'">تغيير PIN</button><button type="button" class="btn" data-wp-active="'+esc(u.uid)+'" data-active="'+(u.active?'0':'1')+'">'+(u.active?'إيقاف':'تفعيل')+'</button></div></div>').join('')||'<p class="mut">لا يوجد مستخدمون.</p>';
+  }).catch(e=>{const target=$('#wpUserList');if(target)target.textContent='تعذر تحميل المستخدمين: '+e.message});
+}
+const B={
+  load(){me=WPApi.user()||me},
+  can(a){const r=(me||WPApi.user())?.role;if(a==='admin')return r==='admin';return r==='admin'||r==='keeper'},
+  page(k){const r=(me||WPApi.user())?.role;if(r==='admin')return true;if(r==='keeper')return k!=='settings';return VIEW_PG.includes(k)},
+  pages(l){return l.filter(p=>B.page(p[0]))},
+  user(){return me||WPApi.user()},
+  selfPin(){return false},
+  navHtml(){const u=B.user();return u?'<button data-me="1"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>'+esc(u.name)+' · '+esc(ROLE[u.role]||u.role)+'</button>':''},
+  html(){if(!B.can('admin'))return '';setTimeout(refreshUsers,0);return '<div class="card" id="wpUsers" style="max-width:860px;margin-bottom:14px"><h2>المستخدمون والصلاحيات</h2><p class="mut">إنشاء الحسابات وإيقافها وإعادة تعيين PIN. مستلم الكهرباء يحتاج اسم استلام مطابقًا للاسم المسجل في الحركة.</p><form id="wpUserForm" class="form"><label>اسم المستخدم<input name="uid" required minlength="3" maxlength="30" pattern="[A-Za-z0-9._-]+" style="direction:ltr"></label><label>الاسم الظاهر<input name="name" required maxlength="60"></label><label>الصلاحية<select name="role"><option value="keeper">أمين مخزن</option><option value="electrical">مستلم كهرباء</option><option value="viewer">مشاهدة فقط</option><option value="admin">مدير</option></select></label><label>اسم الاستلام (للكهرباء)<input name="recvName" maxlength="80"></label><label>PIN من 6 إلى 12 رقمًا<input name="pin" type="password" inputmode="numeric" minlength="6" maxlength="12" placeholder="مطلوب للمستخدم الجديد فقط"></label><button class="btn pri">حفظ المستخدم</button></form><div id="wpUserErr" class="mut"></div><div id="wpUserList" style="margin-top:12px">جاري تحميل المستخدمين…</div></div>'},
+  me(){
+    const u=B.user();if(!u)return;
+    const old=prompt('أدخل PIN الحالي لتغييره');if(old===null)return;
+    const next=prompt('أدخل PIN الجديد (6 إلى 12 رقمًا)');if(next===null)return;
+    WPApi.call('changeOwnPin',[old,next]).then(()=>{alert('تم تغيير PIN. سجّل الدخول مرة أخرى.');WPApi.clearAuth();location.reload()}).catch(e=>alert(e.message));
+  }
+};
 window.BBU=B;
-/* ---- gate ---- */
-let gateEl=null;
-const force=()=>window.BB_FORCE_LOGIN===true;
-function gate(){const show=!known||((need()||force())&&!me);if(!show){gateEl?.remove();gateEl=null;return}
-  if(!gateEl){gateEl=document.createElement('div');gateEl.className='bbu-gate';document.body.appendChild(gateEl)}
-  if(!known){gateEl.innerHTML='<div class="bbu-box"><b>جاري التحميل…</b><div class="mut" id="bbuSlow" hidden>لو التحميل طوّل، اتأكدي من النت وأعيدي فتح الصفحة.</div></div>';setTimeout(()=>{const s=$('#bbuSlow');if(s)s.hidden=false},12000);return}
-  if(!need()){gateEl.innerHTML='<form class="bbu-box"><h2 style="margin:0">إنشاء حساب المدير</h2><div class="mut">أول مرة: اعملي حساب المدير الرئيسي. بعده أي حد يفتح البرنامج لازم يسجّل دخول.</div><label>اسمك<input name="n" maxlength="60" required></label><label>الرقم السري (4 – 12 رقم)<input name="p" type="password" inputmode="numeric" required></label><label>تأكيد الرقم السري<input name="p2" type="password" inputmode="numeric" required></label><div id="bbuErr" style="color:var(--bad);font-weight:700;min-height:1.4em"></div><button class="btn pri">إنشاء الحساب والدخول</button></form>';
-    const f=gateEl.querySelector('form'),err=gateEl.querySelector('#bbuErr');f.n.focus();
-    f.onsubmit=async e=>{e.preventDefault();err.textContent='';const n=f.n.value.trim(),p=normPin(f.p.value);if(!n)return err.textContent='اكتبي الاسم';if(!okPin(p))return err.textContent='الرقم السري لازم يكون من 4 إلى 12 رقم';if(p!==normPin(f.p2.value))return err.textContent='تأكيد الرقم السري مش مطابق';
-      const salt=rnd(),u={id:'u'+rnd(),name:n,role:'admin',salt,h:hashPin(p,salt)};try{sessionStorage.setItem('bb-sess',u.id)}catch(x){}
-      const ok=await saveUsers([u]);if(!ok){try{sessionStorage.removeItem('bb-sess')}catch(x){}{const e2=gateEl&&gateEl.querySelector('#bbuErr');return (e2||err).textContent=lastErr||'الحفظ لم يتم. اتأكدي من الاتصال'}}
-      me=U.find(x=>x.id===u.id)||null;gate();document.dispatchEvent(new Event('bbp'));go0();window.BBH.toast('تم إنشاء حساب المدير')};return}
-  const live=U.map(u=>`<option value="${esc(u.id)}">${esc(u.name)} (${ROLES[u.role]})</option>`).join('');
-  gateEl.innerHTML=`<form class="bbu-box"><h2 style="margin:0">تسجيل الدخول</h2><label>المستخدم<select name="u">${live}</select></label><label>الرقم السري<input name="p" type="password" inputmode="numeric" autocomplete="current-password" required></label><label class="chk" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="r" style="width:auto"> تذكرني على الجهاز ده 7 أيام</label><div id="bbuErr" style="color:var(--bad);font-weight:700;min-height:1.4em"></div><button class="btn pri">دخول</button></form>`;
-  const f=gateEl.querySelector('form');f.p.focus();
-  f.onsubmit=e=>{e.preventDefault();const err=gateEl.querySelector('#bbuErr');if(Date.now()<lockUntil){err.textContent='محاولات كتير غلط. استني '+Math.ceil((lockUntil-Date.now())/1000)+' ثانية';return}
-    const u=U.find(x=>x.id===f.u.value);if(u&&pinMatches(f.p.value,u)){fails=0;me=u;try{sessionStorage.setItem('bb-sess',u.id);if(f.r.checked)localStorage.setItem('bb-rem',JSON.stringify({id:u.id,exp:Date.now()+7*864e5}))}catch(x){}gate();go0()}
-    else{fails++;f.p.value='';err.textContent='الرقم السري غلط';if(fails>=5){lockUntil=Date.now()+30000;fails=0}}}}
-function go0(){document.dispatchEvent(new Event('bbp-login'))}
-/* ---- overlays ---- */
-function ov(html,onSubmit){const o=document.createElement('div');o.className='bbu-gate bbu-ov';o.innerHTML='<form class="bbu-box">'+html+'<div id="bbuE" style="color:var(--bad);font-weight:700;min-height:1.4em"></div><div class="row"><button class="btn pri">حفظ</button><button type="button" class="btn" data-c="1">إلغاء</button></div></form>';document.body.appendChild(o);const f=o.querySelector('form');o.addEventListener('click',e=>{if(e.target===o||e.target.dataset.c)o.remove()});f.onsubmit=async e=>{e.preventDefault();const m=await onSubmit(f);if(m)o.querySelector('#bbuE').textContent=m;else o.remove()};f.querySelector('input')?.focus();return o}
-const okPin=p=>/^[0-9]{4,12}$/.test(normPin(p));
-let lastErr='';
-async function saveUsers(list){lastErr='';const s=JSON.stringify(list.map(({id,name,role,salt,h})=>({id,name,role,salt,h})));try{const ok=await window.BBH.saveUsers(s);if(!ok)return false}catch(e){return false}const got=parse(window.__users);if(got.length!==list.length||list.some(x=>!got.find(g=>g.id===x.id&&g.h===x.h))){lastErr='الشيت ما حفظش المستخدمين. غالبًا كود Apps Script قديم: حدّثي Code.gs وانشري نسخة جديدة (Manage deployments ← New version).';return false}checkSession();return true}
-function openMe(){if(!me)return;
-  const o=document.createElement('div');o.className='bbu-gate bbu-ov';o.innerHTML=`<div class="bbu-box"><h2 style="margin:0">${esc(me.name)}</h2><div class="mut">${ROLES[me.role]}</div><button class="btn" data-a="pin">تغيير الرقم السري</button><button class="btn bad" data-a="out">تسجيل خروج</button><button class="btn" data-a="x">إغلاق</button></div>`;document.body.appendChild(o);
-  o.onclick=e=>{const a=e.target.dataset.a;if(e.target===o||a==='x')o.remove();else if(a==='out'){try{sessionStorage.removeItem('bb-sess');localStorage.removeItem('bb-rem')}catch(x){}me=null;o.remove();gate();document.dispatchEvent(new Event('bbp'))}
-    else if(a==='pin'){o.remove();ov('<h2 style="margin:0">تغيير الرقم السري</h2><label>الرقم الحالي<input name="o" type="password" inputmode="numeric" required></label><label>الرقم الجديد (4 – 12 رقم)<input name="n" type="password" inputmode="numeric" required></label>',async f=>{if(!pinMatches(f.o.value,me))return'الرقم الحالي غلط';if(!okPin(f.n.value))return'الرقم الجديد لازم يكون من 4 إلى 12 رقم';const salt=rnd(),h=hashPin(normPin(f.n.value),salt);const ok=await saveUsers(U.map(u=>u.id===me.id?{...u,salt,h}:u));if(!ok)return'الحفظ لم يتم. اتأكدي من الاتصال وصلاحيتك';me=U.find(u=>u.id===me.id);window.BBH.toast('تم تغيير الرقم السري')})}}}
-/* ---- admin card ---- */
-function inner(){
-  if(!need())return `<h2>المستخدمون والصلاحيات</h2><p class="mut">دلوقتي أي حد يفتح البرنامج يقدر يستخدمه. أنشئي حساب المدير الرئيسي (إنتِ) ومن بعدها كل حد هيدخل برقم سري.</p><form id="uAdmin" class="form"><label>اسمك<input name="n" maxlength="60" required></label><label>الرقم السري (4 – 12 رقم)<input name="p" type="password" inputmode="numeric" required></label><label>تأكيد الرقم السري<input name="p2" type="password" inputmode="numeric" required></label><button class="btn pri">إنشاء حساب المدير</button></form><div id="uErr" style="color:var(--bad);font-weight:700"></div>`;
-  return `<h2>المستخدمون والصلاحيات</h2><p class="mut">المدير: كل حاجة بما فيها الإعدادات والمستخدمين. أمين المخزن: الحركات والجرد والعهدة والتقارير. مشاهدة فقط: اللوحة والأصناف والسجل والتقارير بدون تعديل.</p>
-<ul class="list">${U.map(u=>`<li><span><b>${esc(u.name)}</b> ${u.id===me?.id?'<span class="pill ok">أنت</span>':''}</span><span class="row" style="flex-wrap:nowrap"><select data-ur="${esc(u.id)}" style="width:auto">${Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${k===u.role?'selected':''}>${v}</option>`).join('')}</select><button type="button" class="btn" data-ua="pin" data-v="${esc(u.id)}">رقم سري جديد</button><button type="button" class="btn bad" data-ua="del" data-v="${esc(u.id)}">حذف</button></span></li>`).join('')}</ul>
-<form id="uAdd" class="form" style="margin-top:10px"><label>اسم مستخدم جديد<input name="n" maxlength="60" required></label><label>الصلاحية<select name="r">${Object.entries(ROLES).filter(([k])=>k!=='admin').concat([['admin',ROLES.admin]]).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label><label>الرقم السري (4 – 12 رقم)<input name="p" type="password" inputmode="numeric" required></label><button class="btn pri">إضافة</button></form><div id="uErr" style="color:var(--bad);font-weight:700"></div>
-<p class="mut">ملاحظة: الدخول بالرقم السري بيمنع الاستخدام العادي من الشاشة، لكنه مش بديل لتأمين الشيت نفسه. شاركي الشيت مع الناس اللي محتاجاه بس، وفي نسخة التطبيق المثبّت المفتاح السري بيحمي الشيت. لو نسيتي رقم المدير: امسحي الخلية E1 في تاب App_Branding (نسخة الشيت)، أو امسحي بيانات الموقع من المتصفح (النسخة المحلية).</p>`}
-function redraw(){const e=$('#users');if(e)e.innerHTML=inner()}
-document.addEventListener('submit',async e=>{const f=e.target;if(f.id!=='uAdmin'&&f.id!=='uAdd')return;e.preventDefault();const err=$('#uErr');err.textContent='';
-  const n=f.n.value.trim(),p=normPin(f.p.value);if(!n)return err.textContent='اكتبي الاسم';if(!okPin(p))return err.textContent='الرقم السري لازم يكون من 4 إلى 12 رقم';
-  if(f.id==='uAdmin'&&p!==normPin(f.p2.value))return err.textContent='تأكيد الرقم السري مش مطابق';
-  if(U.some(u=>u.name.toLowerCase()===n.toLowerCase()))return err.textContent='الاسم موجود قبل كده';
-  const salt=rnd(),u={id:'u'+rnd(),name:n,role:f.id==='uAdmin'?'admin':f.r.value,salt,h:hashPin(p,salt)};
-  const first=!need();if(first){try{sessionStorage.setItem('bb-sess',u.id)}catch(x){}}const ok=await saveUsers([...U,u]);if(!ok){if(first){try{sessionStorage.removeItem('bb-sess')}catch(x){}}return err.textContent=lastErr||'الحفظ لم يتم. اتأكدي من الاتصال'}
-  if(first)me=U.find(x=>x.id===u.id)||me;
-  document.dispatchEvent(new Event('bbp'));window.BBH.toast('تم الحفظ')});
-document.addEventListener('change',async e=>{const t=e.target;if(!t.dataset?.ur)return;const u=U.find(x=>x.id===t.dataset.ur);if(!u)return;
-  if(u.role==='admin'&&t.value!=='admin'&&U.filter(x=>x.role==='admin').length<2){window.BBH.toast('لازم يفضل مدير واحد على الأقل');return redraw()}
-  const ok=await saveUsers(U.map(x=>x.id===u.id?{...x,role:t.value}:x));if(!ok)window.BBH.toast('الحفظ لم يتم');checkSession();document.dispatchEvent(new Event('bbp'))});
-document.addEventListener('click',async e=>{const b=e.target.closest?.('[data-ua]');if(!b)return;const u=U.find(x=>x.id===b.dataset.v);if(!u)return;
-  if(b.dataset.ua==='del'){if(!b.dataset.armed){b.dataset.armed=1;b.textContent='اضغطي تاني للتأكيد';return}
-    if(u.role==='admin'&&U.filter(x=>x.role==='admin').length<2)return window.BBH.toast('لازم يفضل مدير واحد على الأقل');
-    const ok=await saveUsers(U.filter(x=>x.id!==u.id));if(!ok)return window.BBH.toast('الحذف لم يتم');checkSession();gate();document.dispatchEvent(new Event('bbp'))}
-  else ov(`<h2 style="margin:0">رقم سري جديد لـ ${esc(u.name)}</h2><label>الرقم الجديد (4 – 12 رقم)<input name="n" type="password" inputmode="numeric" required></label>`,async f=>{if(!okPin(f.n.value))return'الرقم لازم يكون من 4 إلى 12 رقم';const salt=rnd(),h=hashPin(normPin(f.n.value),salt);const ok=await saveUsers(U.map(x=>x.id===u.id?{...x,salt,h}:x));if(!ok)return'الحفظ لم يتم';checkSession();window.BBH.toast('تم تغيير الرقم السري')})},true);
-document.addEventListener('bbp',()=>setTimeout(redraw,0));
-if(window.__users!==undefined)load();else gate();
+document.addEventListener('submit',async e=>{
+  if(e.target.id!=='wpUserForm')return;e.preventDefault();
+  const form=e.target,v=Object.fromEntries(new FormData(form)),msg=$('#wpUserErr');
+  msg.textContent='جاري الحفظ…';
+  try{await WPApi.call('saveUser',[{uid:v.uid.trim(),name:v.name.trim(),role:v.role,recvName:v.recvName.trim(),pin:v.pin}]);msg.textContent='تم حفظ المستخدم';form.reset();refreshUsers()}
+  catch(x){msg.textContent=x?.message||'تعذر حفظ المستخدم'}
+});
+document.addEventListener('click',async e=>{
+  const a=e.target.closest('[data-wp-active]');if(a){a.disabled=true;try{await WPApi.call('setUserActive',[a.dataset.wpActive,a.dataset.active==='1']);refreshUsers()}catch(x){alert(x.message);a.disabled=false}return}
+  const r=e.target.closest('[data-wp-reset]');if(r){const pin=prompt('PIN الجديد (6 إلى 12 رقمًا)');if(pin===null)return;try{await WPApi.call('resetUserPin',[r.dataset.wpReset,pin]);alert('تم تغيير PIN وإبطال الجلسات القديمة');refreshUsers()}catch(x){alert(x.message)}return}
+});
+document.addEventListener('DOMContentLoaded',()=>start(false),{once:true});
+if(document.readyState!=='loading')start(false);
 })();
+
 </script>
