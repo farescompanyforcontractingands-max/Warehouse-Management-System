@@ -4,7 +4,7 @@ const URL_KEY='wp-webapp-url', SESSION_KEY='wp-session', USER_KEY='wp-user';
 function read(key,store){try{return store.getItem(key)||''}catch(e){return ''}}
 function token(){return read(SESSION_KEY,sessionStorage)||read(SESSION_KEY,localStorage)}
 function user(){try{return JSON.parse(read(USER_KEY,sessionStorage)||read(USER_KEY,localStorage)||'null')}catch(e){return null}}
-function url(){return read(URL_KEY,localStorage)}
+function url(){const saved=read(URL_KEY,localStorage);if(saved)return saved;const p=location.pathname||'';if(location.hostname==='script.google.com'&&/^\\/macros\\/s\\/[^/]+\\/exec$/.test(p))return location.origin+p;return ''}
 function clearAuth(){try{sessionStorage.removeItem(SESSION_KEY);sessionStorage.removeItem(USER_KEY);localStorage.removeItem(SESSION_KEY);localStorage.removeItem(USER_KEY)}catch(e){}}
 function storeAuth(data,remember){clearAuth();const store=remember?localStorage:sessionStorage;store.setItem(SESSION_KEY,data.token);store.setItem(USER_KEY,JSON.stringify(data.user||{}))}
 async function post(payload){
