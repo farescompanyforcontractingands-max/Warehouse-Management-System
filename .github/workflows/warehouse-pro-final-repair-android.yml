@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   verify-and-build:
@@ -37,6 +37,18 @@ jobs:
           python build-appsscript.py
           cd ..
           git diff --exit-code -- apps-script/Code_single.gs
+
+      - name: Commit regenerated PWA bundle to the repair branch
+        run: |
+          if ! git diff --quiet -- web/index.html; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add web/index.html
+            git commit -m "build(pwa): refresh generated Warehouse Pro v15 web bundle"
+            git push origin HEAD:warehouse-pro-final-repair
+          else
+            echo "PWA bundle is already current"
+          fi
 
       - name: Verify generated web and single-file Apps Script bundles
         run: |
