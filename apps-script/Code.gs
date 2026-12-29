@@ -279,7 +279,7 @@ function resetAdminCore2_(uid, pin) {
   if (!u || u.role !== 'admin') throw new Error('مفيش مدير بالاسم ده');
   checkNewPin_(pin);
   var c = newCred_(pin);
-  u.scheme = c.scheme; u.salt = c.salt; u.iter = c.iter; u.h = c.h; u.active = true; putUser_(u);
+  u.scheme = c.scheme; u.salt = c.salt; u.iter = c.iter; u.h = c.h; u.active = true; u.authVersion = (u.authVersion || 1) + 1; putUser_(u);
   CacheService.getScriptCache().remove(failKey_(uid));
   audit_({ uid: 'editor', name: 'script-editor', role: 'owner' }, 'resetAdminPin', uid, 'reset-admin-pin', '', '', '');
 }
