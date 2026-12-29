@@ -56,6 +56,6 @@ jobs:
           const encoded=[...part.matchAll(/'([^']+)'/g)].map(m=>m[1]).join('');
           const html=Buffer.from(encoded,'base64').toString('utf8');
           if(!s.includes('function api(token, fn, args)')||!s.includes('var BB_SINGLE_ = true')||!html.includes('window.WPApi')||!html.includes('WPAuthReady')||!html.includes('signElectricalByPin'))process.exit(1);
-          if(/bb-api|function pinMatches\\s*\\(/.test(html))process.exit(1);
+          if(html.includes('bb-api')||html.includes('function pinMatches('))process.exit(1);
           console.log('single-file bundle contains v15 API, authenticated shim and role-specific signing UI');
           NODE
