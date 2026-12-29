@@ -1,0 +1,104 @@
+name: Build Warehouse Pro v15 Android APK (isolated repair branch)
+
+on:
+  push:
+    branches:
+      - warehouse-pro-final-repair
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-build:
+    name: Verify source and build installable Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repair branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check Apps Script syntax
+        run: node --check < apps-script/Code.gs
+
+      - name: Run server regression tests
+        run: node tests/server/run.js
+
+      - name: Build PWA from current UI source
+        run: |
+          npm install --prefix web-src --no-audit --no-fund
+          cd web-src
+          python build-pwa.py
+          python build-appsscript-page.py
+          python build-appsscript.py
+          cd ..
+
+      - name: Verify generated web and single-file Apps Script bundles
+        run: |
+          node scripts/verify-web.mjs web/index.html
+          node --check < apps-script/Code_single.gs
+          node -e "const fs=require('fs');const s=fs.readFileSync('apps-script/Code_single.gs','utf8');if(!s.includes('function api(token, fn, args)')||!s.includes('var BB_SINGLE_ = true'))process.exit(1);console.log('Code_single.gs matches the v15 server interface')"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android platform and build tools
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Install Android wrapper dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Prepare bundled web app
+        run: npm run android:prepare
+
+      - name: Generate Android project
+        run: npx cap add android
+
+      - name: Add camera permission for QR scanning
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.INTERNET' "$M" || { echo 'INTERNET permission missing'; exit 1; }
+          grep -q 'android.permission.CAMERA' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />#' "$M"
+          grep -q 'android.permission.CAMERA' "$M" || { echo 'CAMERA permission was not added'; exit 1; }
+
+      - name: Generate Warehouse Pro launcher icons
+        run: |
+          python -m pip install --quiet pillow
+          python -m py_compile scripts/generate-android-icons.py
+          python scripts/generate-android-icons.py
+
+      - name: Sync Android project
+        run: npx cap sync android
+
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Verify APK and create checksum
+        run: |
+          test -s android/app/build/outputs/apk/debug/app-debug.apk
+          sha256sum android/app/build/outputs/apk/debug/app-debug.apk > android/app/build/outputs/apk/debug/SHA256SUMS.txt
+
+      - name: Upload Warehouse Pro v15 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Warehouse-Pro-v15-Android-APK
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/debug/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
