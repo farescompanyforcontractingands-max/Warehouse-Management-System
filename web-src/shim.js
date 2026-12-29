@@ -25,7 +25,7 @@ let resolveAuth;const authReady=new Promise(resolve=>{resolveAuth=resolve});
 window.WPApi={url,configure(value){localStorage.setItem(URL_KEY,String(value||'').trim())},authenticated(){return !!token()},token,user,clearAuth,login,bootstrap,call,resolve(){resolveAuth(true)}};
 window.WPAuthReady=authReady;
 function makeRun(ok,no){return new Proxy({},{get:(target,fn)=>{if(fn==='withSuccessHandler')return h=>makeRun(h,no);if(fn==='withFailureHandler')return h=>makeRun(ok,h);return(...args)=>{window.WPApi.call(String(fn),args).then(ok||(()=>{}),no||(()=>{}))}}})}
-window.google={script:{run:makeRun()}};
+window.google=window.google||{};window.google.script=window.google.script||{};window.google.script.run=makeRun();
 window.addEventListener('DOMContentLoaded',()=>{
   const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
   let ev=null,bar=null,skip=false;try{skip=Date.now()-(+localStorage.getItem('wp-noinst')||0)<7*864e5}catch(e){}
