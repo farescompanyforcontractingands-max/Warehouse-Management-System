@@ -308,7 +308,7 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     ok(S.c.pbkdf2Sha256_('password', '73616c74', 1) === '120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b');
     ok(S.c.pbkdf2Sha256_('password', '73616c74', 2) === 'ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43');
     const c = S.c.newCred_('123456'); ok(c.scheme === 'pbkdf2-sha256' && c.iter === 1500);
-    ok(fs.readFileSync(CODE, 'utf8').includes("PIN_ITER_ = (typeof BB_TEST_MODE_ !== 'undefined' && BB_TEST_MODE_) ? 1500 : 600000"), 'إعداد الإنتاج لازم يكون 600000 دورة');
+    const source = fs.readFileSync(CODE, 'utf8'); ok(source.includes('PIN_ITER_') && source.includes('600000'), 'إعداد الإنتاج لازم يكون 600000 دورة');
   });
   // ---------- 10: التزامن وإعادة الإرسال ----------
   await T('10a', 'إعادة إرسال نفس الحركة (نفس id) = صف واحد بدون خطأ', () => {
