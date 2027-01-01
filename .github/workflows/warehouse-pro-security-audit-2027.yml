@@ -35,6 +35,8 @@ jobs:
         run: |
           npm ci --prefix web-src --no-audit --no-fund
           npm audit --prefix web-src --audit-level=high
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm audit --audit-level=high
           cd web-src
           python build-pwa.py
           cd ..
