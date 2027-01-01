@@ -12,7 +12,6 @@ function doGet() {
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 // مخازن بنبان v15 (تحصين الخادم): كل الصلاحيات والتحقق من الخادم
-// مخازن بنبان v15 (تحصين الخادم): كل الصلاحيات والتحقق من الخادم
 // Transactions معادلات بتنسخ من App_Transactions، فالكتابة دايما في App_Transactions
 // ملاحظة: كل الدوال اللي اسمها بشرطة سفلية (_) مش قابلة للاستدعاء من المتصفح. المدخل الوحيد: api() و login() و bootstrap()
 var TX = 'Transactions', APP = 'App_Transactions', TX_FIRST = 7, APP_FIRST = 2, ROWS = 2000, ID_COL = 17; // Q
