@@ -105,10 +105,11 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
   await T('3f', 'لا توجد دالة توقيع تلقائي للطرفين (signTx القديمة غير موجودة)', () => {
     const S = fresh(); ok(typeof S.c.signTx === 'undefined'); S.fails(() => S.call(S.tok.admin, 'signTx', ['x']), /غير مسموح/);
   });
-  await T('3g', 'محاولات رقم مستلم الكهرباء الخاطئة تقفل حسابه بعد 5', () => {
-    const S = fresh(); const t = issue(S);
-    for (let i = 0; i < 5; i++) try { S.call(S.tok.keep, 'signElectricalByPin', [t.id], 'elec1', '000000'); } catch (e) {}
-    S.fails(() => S.call(S.tok.keep, 'signElectricalByPin', [t.id], 'elec1', '333333'), /اسم المستخدم أو الرقم السري غلط/);
+  await T('3g', 'محاولات رقم مستلم الكهرباء الخاطئة تقفل حسابه بعد 5 برسالة موحدة', () => {
+    const S = fresh(); const t = issue(S); let wrong = '';
+    for (let i = 0; i < 5; i++) try { S.call(S.tok.keep, 'signElectricalByPin', [t.id], 'elec1', '000000'); } catch (e) { wrong = e.message; }
+    const locked = S.fails(() => S.call(S.tok.keep, 'signElectricalByPin', [t.id], 'elec1', '333333'));
+    ok(locked.message === wrong, 'رسالة القفل مختلفة عن رسالة PIN الخطأ');
   });
   await T('3h', 'كل بيانات الحركة مقفولة بعد التوقيع بما فيها الملاحظات', () => {
     const S = fresh(); const t = issue(S); S.call(S.tok.keep, 'signWarehouse', [t.id]);
@@ -255,8 +256,12 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     const S = fresh(); S.call(S.tok.admin, 'setUserActive', 'keep2', false); S.fails(() => S.c.api(S.tok.keep2, 'getData', []), /AUTH/);
     S.call(S.tok.admin, 'saveUser', { uid: 'keep1', name: 'Keeper One', role: 'viewer' }); S.fails(() => S.call(S.tok.keep, 'saveTx', [S.tx({ type: 'Receipt', ref: '' })]), /AUTH/);
   });
-  await T('9g', 'قفل المحاولات: 5 أخطاء ⇒ قفل 10 دقائق (حتى بالرقم الصح) ثم يفتح، ومستخدم آخر لا يتأثر', () => {
-    const S = fresh(); for (let i = 0; i < 5; i++) S.fails(() => S.c.login('keep1', '000000'), /غلط/); S.fails(() => S.c.login('keep1', '111111'), /اسم المستخدم أو الرقم السري غلط/); ok(S.c.login('keep2', '222222').token);
+  await T('9g', 'قفل المحاولات: 5 أخطاء ⇒ قفل 10 دقائق برسالة موحدة ثم يفتح، ومستخدم آخر لا يتأثر', () => {
+    const S = fresh(); let wrong = '';
+    for (let i = 0; i < 5; i++) wrong = S.fails(() => S.c.login('keep1', '000000'), /غلط/).message;
+    const locked = S.fails(() => S.c.login('keep1', '111111'));
+    ok(locked.message === wrong, 'رسالة القفل مختلفة عن رسالة PIN الخطأ');
+    ok(S.c.login('keep2', '222222').token);
     S.env.now += 601e3; ok(S.c.login('keep1', '111111').token);
   });
   await T('9h', 'المدير الأول مرة واحدة فقط (لا طريقة تأسيس ثانية) + الواجهة لا تنشئ مديراً', () => {
