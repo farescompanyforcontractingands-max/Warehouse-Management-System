@@ -91,7 +91,6 @@ jobs:
           if(html.includes('bb-api')||html.includes('function pinMatches('))process.exit(1);
           console.log('single-file bundle contains v15 API, authenticated shim and role-specific signing UI');
           NODE
-          NODE
 
       - name: Set up Java for Android verification
         uses: actions/setup-java@v4
