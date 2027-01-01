@@ -52,6 +52,12 @@ const JPEG_FIXTURE = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAo
   await T('1d', 'تسوية سالبة (Stock Adjustment -) خاضعة لنفس الفحص', () => {
     const S = fresh(); S.fails(() => S.call(S.tok.keep, 'saveTx', [S.tx({ type: 'Stock Adjustment (-)', qty: 11, ref: '' })]), /الرصيد المتاح/);
   });
+  await T('1f', 'كل أنواع الحركات ترفض المخزن الفارغ بما فيها التالف والفحص والإصلاح', () => {
+    const S = fresh(), before = S.rows().length;
+    for (const type of ['Damaged Return', 'Return for Inspection', 'Return for Repair', 'Damaged Disposal'])
+      S.fails(() => S.call(S.tok.keep, 'saveTx', [S.tx({ type, wh: '' })]), /المخزن غير صحيح/);
+    ok(S.rows().length === before, 'تم تسجيل حركة من غير مخزن');
+  });
   await T('1e', 'رفض أي نوع حركة غير معتمد أو اسم التحويل المختصر من طلب API مباشر', () => {
     const S = fresh(), before = S.rows().length;
     S.fails(() => S.call(S.tok.keep, 'saveTx', [S.tx({ type: 'Custom Movement' })]), /نوع الحركة غير مسموح/);
