@@ -296,6 +296,12 @@ const JPEG_FIXTURE = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAo
     const tk = S.c.login('oldkeeper', '٤٨٢١').token; ok(tk); ok(JSON.parse(S.env.props['BB_U_oldkeeper']).scheme === 'pbkdf2-sha256'); ok(S.c.login('oldkeeper', '4821').token);
     const before = S.c.allUsers_().length; S.c.migrateCore_(legacy); ok(S.c.allUsers_().length === before, 'الترحيل كرر حساباً موجوداً');
   });
+  await T('9k0', 'واجهة API ترفض args غير المصفوفة والطلبات الأكبر من الحد', () => {
+    const S = fresh();
+    S.fails(() => S.c.api(S.tok.keep, 'getData', 'bad'), /بيانات الطلب غير صالحة/);
+    const post = o => JSON.parse(S.c.doPost({ postData: { contents: o } }).text);
+    ok(!post('x'.repeat(1000001)).ok, 'تم قبول جسم طلب أكبر من الحد');
+  });
   await T('9k', 'doPost: login/api بدون مفتاح مشترك، والرفض يرجع ok:false', () => {
     const S = fresh(); const post = o => JSON.parse(S.c.doPost({ postData: { contents: JSON.stringify(o) } }).text);
     const l = post({ fn: 'login', args: ['keep1', '111111'] }); ok(l.ok && l.data.token); ok(post({ fn: 'getData', token: l.data.token, args: [] }).ok);
