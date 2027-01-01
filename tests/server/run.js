@@ -394,6 +394,14 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     wrap(c, env); c.createFirstAdmin_('Boss', 'boss1', '123456');
     ok(calls >= 6, 'لم تمر كل مسارات توليد/تحقق PIN من الاختبار');
   });
+  await T('11g', 'PIN غير صالح الطول لا يدخل PBKDF2 ولا يكشف سبب رفض الدخول', () => {
+    const S = fresh(); let calls = 0, original = S.c.pbkdf2Sha256_;
+    S.c.pbkdf2Sha256_ = function () { calls++; return original.apply(this, arguments); };
+    const err = S.fails(() => S.c.login('keep1', '1'.repeat(100000)), /اسم المستخدم أو الرقم السري غلط/);
+    ok(calls === 0, 'تم تمرير PIN طويل إلى PBKDF2');
+    S.fails(() => S.c.login('keep1', '123'), /اسم المستخدم أو الرقم السري غلط/);
+    ok(calls === 0, 'تم تمرير PIN قصير إلى PBKDF2');
+  });
   await T('11f', 'تغيير PIN الشخصي يطبق قفل المحاولات الخاطئة بنفس سياسة الدخول', () => {
     const S = fresh();
     for (let i = 0; i < 5; i++) S.fails(() => S.call(S.tok.keep, 'changeOwnPin', '000000', '999999'), /اسم المستخدم أو الرقم السري غلط/);
