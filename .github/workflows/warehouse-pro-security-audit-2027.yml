@@ -108,6 +108,7 @@ jobs:
 
       - name: Prepare and generate Android project
         run: |
+          node scripts/patch-capacitor-cli.mjs
           npm run android:prepare
           npx cap add android
 
