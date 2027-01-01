@@ -394,6 +394,13 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     wrap(c, env); c.createFirstAdmin_('Boss', 'boss1', '123456');
     ok(calls >= 6, 'لم تمر كل مسارات توليد/تحقق PIN من الاختبار');
   });
+  await T('11h', 'تسجيل حدث قفل مؤقت بعد خمس محاولات دون تسجيل الرقم السري', () => {
+    const S = fresh();
+    for (let i = 0; i < 5; i++) S.fails(() => S.c.login('keep1', '000000'), /اسم المستخدم أو الرقم السري غلط/);
+    const ev = S.audit().filter(r => r[1] === 'authFailure' && r[2] === 'keep1');
+    ok(ev.length === 1 && ev[0][3] === 'temporary-lockout', 'حدث القفل لم يسجل مرة واحدة');
+    ok(!JSON.stringify(ev).includes('000000'), 'تم تسجيل الرقم السري في سجل التدقيق');
+  });
   await T('11g', 'PIN غير صالح الطول لا يدخل PBKDF2 ولا يكشف سبب رفض الدخول', () => {
     const S = fresh(); let calls = 0, original = S.c.pbkdf2Sha256_;
     S.c.pbkdf2Sha256_ = function () { calls++; return original.apply(this, arguments); };
