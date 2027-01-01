@@ -33,7 +33,8 @@ jobs:
 
       - name: Build PWA from current UI source
         run: |
-          npm install --prefix web-src --no-audit --no-fund
+          npm ci --prefix web-src --no-audit --no-fund
+          npm audit --prefix web-src --audit-level=high
           cd web-src
           python build-pwa.py
           cd ..
