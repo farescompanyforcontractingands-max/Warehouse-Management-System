@@ -5,3 +5,12 @@ www/
 *.keystore
 *.jks
 .env
+.env.*
+!.env.example
+!.env.template
+*.pem
+*.key
+service-account*.json
+credentials*.json
+*.bak
+*.backup
