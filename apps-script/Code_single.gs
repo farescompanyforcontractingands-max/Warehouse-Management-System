@@ -659,8 +659,7 @@ function validateTx_(t, items) {
   if (!ID_RE_.test(str_(t.id))) throw new Error('رقم الحركة غير صالح');
   if (!(num_(t.qty) > 0) || num_(t.qty) > 1000000) throw new Error('الكمية لازم تكون أكبر من صفر');
   if (typeof t.type !== 'string' || TX_TYPES_.indexOf(t.type) < 0) throw new Error('نوع الحركة غير مسموح');
-  if (['ABESO', 'AESO'].indexOf(t.wh) < 0 && !/^Damaged|^Return for|^Damaged Disposal/.test(String(t.type))) throw new Error('المخزن غير صحيح');
-  if (t.wh && ['ABESO', 'AESO'].indexOf(t.wh) < 0) throw new Error('المخزن غير صحيح');
+  if (['ABESO', 'AESO'].indexOf(t.wh) < 0) throw new Error('المخزن غير صحيح');
   if (!items[id_(t.item)]) throw new Error('رقم صنف غير معروف: ' + str_(t.item).slice(0, 20));
   if (!validDate_(t.date)) throw new Error('تاريخ الحركة غير صحيح');
   need_(t.recv, 'المستلم', 80);
