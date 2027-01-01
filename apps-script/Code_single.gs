@@ -12,6 +12,7 @@ function doGet() {
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 // مخازن بنبان v15 (تحصين الخادم): كل الصلاحيات والتحقق من الخادم
+// مخازن بنبان v15 (تحصين الخادم): كل الصلاحيات والتحقق من الخادم
 // Transactions معادلات بتنسخ من App_Transactions، فالكتابة دايما في App_Transactions
 // ملاحظة: كل الدوال اللي اسمها بشرطة سفلية (_) مش قابلة للاستدعاء من المتصفح. المدخل الوحيد: api() و login() و bootstrap()
 var TX = 'Transactions', APP = 'App_Transactions', TX_FIRST = 7, APP_FIRST = 2, ROWS = 2000, ID_COL = 17; // Q
@@ -217,19 +218,37 @@ function noteFail_(uid) {
   c.put(k, String((+c.get(k) || 0) + 1), LOCK_SECS_);
 }
 // يتحقق من رقم سري لمستخدم مع قفل المحاولات (يُستخدم في الدخول وفي اعتماد الكهرباء بالرقم السري)
+function sameCred_(a, b) {
+  return !!a && !!b && a.uid === b.uid &&
+    (a.authVersion || 1) === (b.authVersion || 1) &&
+    a.scheme === b.scheme && a.salt === b.salt && a.h === b.h &&
+    Number(a.iter || 0) === Number(b.iter || 0);
+}
+// لا نمسك قفل المستند أثناء PBKDF2؛ القفل القصير يحمي عداد المحاولات وقراءة/تحديث الحساب فقط.
 function checkCred_(uid, pin) {
-  uid = String(uid || '').toLowerCase();
+  uid = String(uid || '').trim().toLowerCase();
+  pin = normPin_(pin);
+  var snap = locked_(function () {
+    if (lockedOut_(uid)) throw new Error('اسم المستخدم أو الرقم السري غلط');
+    return /^[a-z0-9._-]{3,30}$/.test(uid) ? getUser_(uid) : null;
+  });
+  var ok = !!snap && snap.active !== false && verifyPin_(snap, pin);
+  var upgraded = ok && snap.scheme !== 'pbkdf2-sha256' ? newCred_(pin) : null;
   return locked_(function () {
-    if (lockedOut_(uid)) throw new Error('LOCKED: المحاولات كتير. جرّبي بعد 10 دقائق');
-    var u = /^[a-z0-9._-]{3,30}$/.test(uid) ? getUser_(uid) : null;
-    var ok = !!u && u.active !== false && verifyPin_(u, pin);
+    if (lockedOut_(uid)) throw new Error('اسم المستخدم أو الرقم السري غلط');
     if (!ok) { noteFail_(uid); throw new Error('اسم المستخدم أو الرقم السري غلط'); }
-    CacheService.getScriptCache().remove(failKey_(uid));
-    if (u.scheme !== 'pbkdf2-sha256') {
-      var c = newCred_(normPin_(pin));
-      var f = getUser_(u.uid) || u; f.scheme = c.scheme; f.salt = c.salt; f.iter = c.iter; f.h = c.h; putUser_(f);
+    var current = getUser_(snap.uid);
+    if (!current || current.active === false || !sameCred_(current, snap)) {
+      noteFail_(uid);
+      throw new Error('اسم المستخدم أو الرقم السري غلط');
     }
-    return getUser_(u.uid) || u;
+    CacheService.getScriptCache().remove(failKey_(uid));
+    if (upgraded) {
+      current.scheme = upgraded.scheme; current.salt = upgraded.salt;
+      current.iter = upgraded.iter; current.h = upgraded.h;
+      putUser_(current);
+    }
+    return current;
   });
 }
 function login(uid, pin) {
@@ -257,14 +276,17 @@ function bootstrap() {
 }
 
 // ===== إنشاء أول مدير (مرة واحدة فقط، من داخل الشيت/المحرر) =====
-function createFirstAdmin_(name, uid, pin) { return locked_(function () { return createFirstAdminCore_(name, uid, pin); }); }
-function createFirstAdminCore_(name, uid, pin) {
+function createFirstAdmin_(name, uid, pin) {
+  uid = String(uid || '').toLowerCase(); pin = normPin_(pin);
+  if (!/^[a-z0-9._-]{3,30}$/.test(uid)) throw new Error('اسم المستخدم: حروف إنجليزية وأرقام فقط (3 إلى 30)');
+  checkNewPin_(pin); need_(name, 'الاسم', 60);
+  var c = newCred_(pin);
+  return locked_(function () { return createFirstAdminCore_(name, uid, pin, c); });
+}
+function createFirstAdminCore_(name, uid, pin, c) {
   var p = props_();
   if (p.getProperty('BB_ADMIN_SETUP') || uidList_().length) throw new Error('تم إنشاء المدير الأول من قبل. التأسيس مقفول.');
-  uid = String(uid || '').toLowerCase();
-  if (!/^[a-z0-9._-]{3,30}$/.test(uid)) throw new Error('اسم المستخدم: حروف إنجليزية وأرقام فقط (3 إلى 30)');
-  pin = normPin_(pin); checkNewPin_(pin); need_(name, 'الاسم', 60);
-  var c = newCred_(pin);
+  if (!c || c.scheme !== 'pbkdf2-sha256') throw new Error('بيانات اعتماد غير صالحة');
   putUser_({ uid: uid, name: str_(name), role: 'admin', recvName: '', active: true, authVersion: 1, scheme: c.scheme, salt: c.salt, iter: c.iter, h: c.h, created: now_(), createdBy: 'setup' });
   p.setProperty('BB_ADMIN_SETUP', now_());
   audit_({ uid: uid, name: str_(name), role: 'admin' }, 'setupAdmin', uid, 'create-first-admin', '', { uid: uid }, '');
@@ -312,12 +334,21 @@ function resetAdminPin() {
   resetAdminCore_(uid, pin);
   ui.alert('تم.');
 }
-function resetAdminCore_(uid, pin) { return locked_(function () { return resetAdminCore2_(uid, pin); }); }
-function resetAdminCore2_(uid, pin) {
-  var u = getUser_(uid);
-  if (!u || u.role !== 'admin') throw new Error('مفيش مدير بالاسم ده');
-  checkNewPin_(pin);
+function resetAdminCore_(uid, pin) {
+  uid = String(uid || '').toLowerCase(); pin = normPin_(pin); checkNewPin_(pin);
+  var snapshot = locked_(function () {
+    var u = getUser_(uid);
+    if (!u || u.role !== 'admin') throw new Error('مفيش مدير بالاسم ده');
+    return u;
+  });
   var c = newCred_(pin);
+  return locked_(function () { return resetAdminCore2_(uid, pin, c, snapshot); });
+}
+function resetAdminCore2_(uid, pin, c, snapshot) {
+  var u = getUser_(uid);
+  if (!u || u.role !== 'admin' || !sameCred_(u, snapshot)) throw new Error('بيانات المدير اتغيرت. أعد المحاولة');
+  checkNewPin_(pin);
+  if (!c || c.scheme !== 'pbkdf2-sha256') throw new Error('بيانات اعتماد غير صالحة');
   u.scheme = c.scheme; u.salt = c.salt; u.iter = c.iter; u.h = c.h; u.active = true; u.authVersion = (u.authVersion || 1) + 1; putUser_(u);
   CacheService.getScriptCache().remove(failKey_(uid));
   audit_({ uid: 'editor', name: 'script-editor', role: 'owner' }, 'resetAdminPin', uid, 'reset-admin-pin', '', '', '');
@@ -360,12 +391,16 @@ function saveUser_(ctx, d) {
   if (ROLES_.indexOf(d.role) < 0) throw new Error('الصلاحية غير صحيحة');
   need_(d.name, 'الاسم', 60); max_(d.recvName, 'اسم الاستلام', 80);
   if (d.role === 'electrical' && !str_(d.recvName)) throw new Error('مستلم الكهرباء لازم له "اسم الاستلام" زي ما بيظهر في الحركات');
+  var prepared = null;
+  if (!getUser_(uid)) {
+    var pin = normPin_(d.pin); checkNewPin_(pin);
+    prepared = newCred_(pin);
+  }
   return locked_(function () {
     var u = getUser_(uid), before = u ? pubUser_(u) : '';
     if (!u) {
-      var pin = normPin_(d.pin); checkNewPin_(pin);
-      var c = newCred_(pin);
-      u = { uid: uid, scheme: c.scheme, salt: c.salt, iter: c.iter, h: c.h, created: now_(), createdBy: ctx.uid };
+      if (!prepared) throw new Error('بيانات المستخدم اتغيرت. أعد المحاولة');
+      u = { uid: uid, scheme: prepared.scheme, salt: prepared.salt, iter: prepared.iter, h: prepared.h, created: now_(), createdBy: ctx.uid };
     } else if (u.role === 'admin' && d.role !== 'admin' && adminCount_() <= 1) throw new Error('مينفعش تشيلي آخر مدير');
     if (u.role !== d.role) u.authVersion = (u.authVersion || 1) + 1;
     u.name = str_(d.name); u.role = d.role; u.recvName = str_(d.recvName); if (u.active === undefined) u.active = true; if (!u.authVersion) u.authVersion = 1;
@@ -387,24 +422,34 @@ function setUserActive_(ctx, uid, active) {
   });
 }
 function resetUserPin_(ctx, uid, newPin) {
-  return locked_(function () {
-    var u = getUser_(String(uid || '').toLowerCase());
+  uid = String(uid || '').toLowerCase();
+  var pin = normPin_(newPin); checkNewPin_(pin);
+  var snapshot = locked_(function () {
+    var u = getUser_(uid);
     if (!u) throw new Error('المستخدم مش موجود');
-    var pin = normPin_(newPin); checkNewPin_(pin);
-    var c = newCred_(pin); u.scheme = c.scheme; u.salt = c.salt; u.iter = c.iter; u.h = c.h; u.authVersion = (u.authVersion || 1) + 1; putUser_(u);
+    return u;
+  });
+  var c = newCred_(pin);
+  return locked_(function () {
+    var u = getUser_(uid);
+    if (!u || !sameCred_(u, snapshot)) throw new Error('بيانات المستخدم اتغيرت. أعد المحاولة');
+    u.scheme = c.scheme; u.salt = c.salt; u.iter = c.iter; u.h = c.h;
+    u.authVersion = (u.authVersion || 1) + 1; putUser_(u);
     CacheService.getScriptCache().remove(failKey_(u.uid));
     audit_(ctx, 'resetUserPin', u.uid, 'reset-pin', '', '', '');
     return true;
   });
 }
 function changeOwnPin_(ctx, oldPin, newPin) {
+  var snapshot = checkCred_(ctx.uid, oldPin);
+  var pin = normPin_(newPin); checkNewPin_(pin);
+  var c = newCred_(pin);
   return locked_(function () {
-    var u = getUser_(ctx.uid);
-    if (!u || !verifyPin_(u, oldPin)) { noteFail_(ctx.uid); throw new Error('الرقم السري الحالي غلط'); }
-    var pin = normPin_(newPin); checkNewPin_(pin);
-    var c = newCred_(pin), f = getUser_(ctx.uid);
-    f.scheme = c.scheme; f.salt = c.salt; f.iter = c.iter; f.h = c.h; f.authVersion = (f.authVersion || 1) + 1; putUser_(f);
-    audit_(ctx, 'changeOwnPin', u.uid, 'change-pin', '', '', '');
+    var f = getUser_(ctx.uid);
+    if (!f || f.active === false || !sameCred_(f, snapshot)) throw new Error('بيانات الحساب اتغيرت. سجّل الدخول من جديد');
+    f.scheme = c.scheme; f.salt = c.salt; f.iter = c.iter; f.h = c.h;
+    f.authVersion = (f.authVersion || 1) + 1; putUser_(f);
+    audit_(ctx, 'changeOwnPin', snapshot.uid, 'change-pin', '', '', '');
     return true;
   });
 }
