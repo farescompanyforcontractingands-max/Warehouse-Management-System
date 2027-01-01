@@ -1201,7 +1201,7 @@ function api(token, fn, args) {
   var ctx = session_(token), p = PERM_[String(fn)];
   if (!p || !IMPL_[String(fn)]) throw new Error('أمر غير مسموح');
   if (p.r.indexOf(ctx.role) < 0) throw new Error('FORBIDDEN: صلاحيتك لا تسمح بالعملية دي');
-  if (!Array.isArray(args) || args.length > 6) args = [];
+  if (!Array.isArray(args) || args.length > 6) throw new Error('بيانات الطلب غير صالحة');
   var out = IMPL_[String(fn)].apply(null, [ctx].concat(args));
   return p.d ? getData_(ctx) : (out === undefined ? null : out);
 }
@@ -1210,6 +1210,7 @@ function doPost(e) {
   var out = function (o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); };
   try {
     guardBundle_();
+    if (!e || !e.postData || typeof e.postData.contents !== 'string' || e.postData.contents.length > 1000000) throw new Error('حجم الطلب غير صالح');
     var req = JSON.parse(e.postData.contents), fn = String(req.fn || '');
     if (fn === 'bootstrap') return out({ ok: true, data: bootstrap() });
     if (fn === 'login') return out({ ok: true, data: login((req.args || [])[0], (req.args || [])[1]) });
