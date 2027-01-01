@@ -1,0 +1,62 @@
+name: Warehouse Pro Security Audit - Verification
+
+on:
+  push:
+    branches:
+      - warehouse-pro-security-audit-2027
+  pull_request:
+    branches:
+      - warehouse-pro-security-audit-2027
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  server-and-web:
+    name: Server tests and web static verification
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check Apps Script syntax
+        run: node --check < apps-script/Code.gs
+
+      - name: Run server regression tests
+        run: node tests/server/run.js
+
+      - name: Build PWA from current UI source
+        run: |
+          npm install --prefix web-src --no-audit --no-fund
+          cd web-src
+          python build-pwa.py
+          cd ..
+
+      - name: Verify generated PWA bundle
+        run: node scripts/verify-web.mjs web/index.html
+
+      - name: Verify Apps Script single-file bundle is generated from current sources
+        run: |
+          python -m py_compile web-src/build-appsscript-page.py web-src/build-appsscript.py
+          cd web-src
+          python build-appsscript-page.py
+          python build-appsscript.py
+          cd ..
+          git diff --exit-code -- apps-script/Code_single.gs
+          node --check < apps-script/Code_single.gs
+          node <<'NODE'
+          const fs=require('fs');
+          const s=fs.readFileSync('apps-script/Code_single.gs','utf8');
+          const part=s.split('var PAGE_B64_ = [')[1]?.split('];')[0]||'';
+          const encoded=[...part.matchAll(/'([^']+)'/g)].map(m=>m[1]).join('');
+          const html=Buffer.from(encoded,'base64').toString('utf8');
+          if(!s.includes('function api(token, fn, args)')||!s.includes('var BB_SINGLE_ = true')||!html.includes('window.WPApi')||!html.includes('WPAuthReady')||!html.includes('signElectricalByPin'))process.exit(1);
+          if(html.includes('bb-api')||html.includes('function pinMatches('))process.exit(1);
+          console.log('single-file bundle contains v15 API, authenticated shim and role-specific signing UI');
+          NODE
