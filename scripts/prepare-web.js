@@ -1,4 +1,4 @@
-// Copies the built v14 PWA (web/) into www/ for Capacitor. Fails loudly if anything required is missing.
+// Copies the generated Warehouse Pro v15 PWA (web/) into www/ for Capacitor. Fails loudly if anything required is missing.
 const fs = require('fs');
 const path = require('path');
 
@@ -16,4 +16,4 @@ for (const file of required) {
 fs.rmSync(out, { recursive: true, force: true });
 fs.cpSync(src, out, { recursive: true });
 fs.rmSync(path.join(out, '_headers'), { force: true }); // static-host file, not used inside the APK
-console.log('Prepared web application in www/ from web/ (v14)');
+console.log('Prepared web application in www/ from web/ (v15)');
