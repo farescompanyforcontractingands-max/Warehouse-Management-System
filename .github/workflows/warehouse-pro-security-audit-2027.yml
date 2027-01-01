@@ -64,6 +64,7 @@ jobs:
           npm audit --prefix web-src --audit-level=high
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           npm audit --audit-level=high
+          npm ci --no-audit --no-fund
           cd web-src
           python build-pwa.py
           cd ..
@@ -90,3 +91,46 @@ jobs:
           if(html.includes('bb-api')||html.includes('function pinMatches('))process.exit(1);
           console.log('single-file bundle contains v15 API, authenticated shim and role-specific signing UI');
           NODE
+          NODE
+
+      - name: Set up Java for Android verification
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android platform and build tools
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Prepare and generate Android project
+        run: |
+          npm run android:prepare
+          npx cap add android
+
+      - name: Add camera permission and generate launcher icons
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.INTERNET' "$M" || { echo 'INTERNET permission missing'; exit 1; }
+          grep -q 'android.permission.CAMERA' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />#' "$M"
+          grep -q 'android.permission.CAMERA' "$M" || { echo 'CAMERA permission was not added'; exit 1; }
+          python -m pip install --quiet pillow
+          python -m py_compile scripts/generate-android-icons.py
+          python scripts/generate-android-icons.py
+
+      - name: Sync Android project and build debug APK
+        working-directory: .
+        run: |
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Verify and upload security-branch debug APK
+        run: |
+          test -s android/app/build/outputs/apk/debug/app-debug.apk
+          sha256sum android/app/build/outputs/apk/debug/app-debug.apk > android/app/build/outputs/apk/debug/SHA256SUMS.txt
