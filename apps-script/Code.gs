@@ -513,7 +513,7 @@ function getData_(ctx) {
     cust = cust.filter(function (c) { return norm_(c.who) === norm_(ctx.recvName); });
     tools = tools.filter(function (t) { return norm_(t.who) === norm_(ctx.recvName); });
     hist = []; past = [];
-  } else if (ctx && ctx.role === 'viewer') { cust = []; tools = []; }
+  } else if (ctx && ctx.role === 'viewer') { cust = []; }
   return { cust: cust, past: past, opening: opening, defmin: defmin === '' ? 5 : num_(defmin), openDate: /^\d{4}-\d{2}-\d{2}$/.test(openDate) ? openDate : '2026-11-30', tcat: readTcat_(), brand: { company: company, title: str_(bv[1]), logo: str_(bv[2]), prefs: str_(bv[3]), users: '' }, items: items, tx: tx, hist: hist, people: people, tools: tools, me: ctx ? { uid: ctx.uid, name: ctx.name, role: ctx.role, recvName: ctx.recvName } : null };
 }
 
