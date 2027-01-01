@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Fetch all branches and tags for historical secret scanning
-        run: git fetch --force --prune --tags origin '+refs/heads/*:refs/remotes/origin/*'
+        run: git fetch --unshallow --force --prune --tags origin '+refs/heads/*:refs/remotes/origin/*'
 
       - name: Install pinned Gitleaks and verify checksum
         run: |
