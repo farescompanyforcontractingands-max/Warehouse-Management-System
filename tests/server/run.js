@@ -32,6 +32,7 @@ function fresh(opts) {
   return { env, c, call, fails, tok, rows, avail, bucket, tx, audit, app, login, mkUser };
 }
 const byId = (S, id) => S.rows().find(r => r[16] === id);
+const JPEG_FIXTURE = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozv/wAARCAABAAEDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD2aiiigD//2Q==';
 
 (async () => {
   // ---------- 1: رصيد لا يصبح سالب + تجميع الأسطر ----------
@@ -299,8 +300,8 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     const a = issueTool(S, { who: 'Ahmed Elec' }), o = issueTool(S, { who: 'Omar Elec' });
     S.call(S.tok.keep, 'saveCust', { id: 'cAhmed', no: 'A-1', date: '2026-12-20', who: 'Ahmed Elec', hand: 'Keeper One', lines: [{ name: 'Meter A', qty: 1, photo: 'photoA' }] });
     S.call(S.tok.keep, 'saveCust', { id: 'cOmar', no: 'O-1', date: '2026-12-20', who: 'Omar Elec', hand: 'Keeper One', lines: [{ name: 'Meter O', qty: 1, photo: 'photoO' }] });
-    S.call(S.tok.keep, 'savePhoto', 'photoA', 'data:image/jpeg;base64,AAAA');
-    S.call(S.tok.keep, 'savePhoto', 'photoO', 'data:image/jpeg;base64,BBBB');
+    S.call(S.tok.keep, 'savePhoto', 'photoA', JPEG_FIXTURE);
+    S.call(S.tok.keep, 'savePhoto', 'photoO', JPEG_FIXTURE);
     const ta = issue(S, { ref: 'A-ISSUE', recv: 'Ahmed Elec' }), to = issue(S, { ref: 'O-ISSUE', recv: 'Omar Elec' });
     const own = S.call(S.tok.elec, 'getData');
     ok(own.tools.length === 1 && own.tools[0].id === a && own.tools[0].who === 'Ahmed Elec');
@@ -393,6 +394,15 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     const env = require('./fake-gas').makeEnv(), c = load(env, CODE);
     wrap(c, env); c.createFirstAdmin_('Boss', 'boss1', '123456');
     ok(calls >= 6, 'لم تمر كل مسارات توليد/تحقق PIN من الاختبار');
+  });
+  await T('11i', 'رفع الصور يرفض MIME غير مسموح وترويسة JPEG مزيفة والحجم الزائد', () => {
+    const S = fresh();
+    S.call(S.tok.keep, 'savePhoto', 'good-photo', JPEG_FIXTURE);
+    S.fails(() => S.call(S.tok.keep, 'savePhoto', 'svg-photo', 'data:image/svg+xml;base64,PHN2Zy8+'), /صورة غير صالحة/);
+    S.fails(() => S.call(S.tok.keep, 'savePhoto', 'fake-photo', 'data:image/jpeg;base64,/9j/AAAA'), /صورة غير صالحة/);
+    S.fails(() => S.call(S.tok.keep, 'savePhoto', 'large-photo', JPEG_FIXTURE + 'A'.repeat(49000)), /صورة غير صالحة/);
+    const got = S.call(S.tok.keep, 'getPhotos', ['good-photo', 'fake-photo']);
+    ok(got['good-photo'] === JPEG_FIXTURE && !got['fake-photo']);
   });
   await T('11h', 'تسجيل حدث قفل مؤقت بعد خمس محاولات دون تسجيل الرقم السري', () => {
     const S = fresh();
