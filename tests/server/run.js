@@ -51,6 +51,12 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
   await T('1d', 'تسوية سالبة (Stock Adjustment -) خاضعة لنفس الفحص', () => {
     const S = fresh(); S.fails(() => S.call(S.tok.keep, 'saveTx', [S.tx({ type: 'Stock Adjustment (-)', qty: 11, ref: '' })]), /الرصيد المتاح/);
   });
+  await T('1e', 'رفض أي نوع حركة غير معتمد أو اسم التحويل المختصر من طلب API مباشر', () => {
+    const S = fresh(), before = S.rows().length;
+    S.fails(() => S.call(S.tok.keep, 'saveTx', [S.tx({ type: 'Custom Movement' })]), /نوع الحركة غير مسموح/);
+    S.fails(() => S.call(S.tok.keep, 'saveTx', [S.tx({ type: 'Transfer' })]), /نوع الحركة غير مسموح/);
+    ok(S.rows().length === before, 'تم حفظ حركة بنوع غير معتمد');
+  });
   // ---------- 2: التحويل ذري ----------
   const leg = (S, o) => ({ out: S.tx(Object.assign({ type: 'Transfer Out', wh: 'ABESO', xref: 'TR-1', ref: 'T100', qty: 4 }, o)), inn: S.tx(Object.assign({ type: 'Transfer In', wh: 'AESO', xref: 'TR-1', ref: 'T100', qty: 4 }, o)) });
   await T('2a', 'تحويل ناجح: صادر ووارد معاً والرصيد يتحرك', () => {
