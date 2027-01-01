@@ -202,10 +202,10 @@ function verifyPin_(u, pin) {
   if (u.scheme === 'pbkdf2-sha256') return safeEqual_(pbkdf2Sha256_(pin, u.salt, u.iter || PIN_ITER_), u.h);
   if (u.scheme === 'v2') return safeEqual_(hashV2_(pin, u.salt, u.iter || 1500), u.h);
   // حسابات مرحّلة من الواجهة القديمة: جرّب القياسي ثم القديم غير القياسي
-  if (hashV2_(pin, u.salt, 3000) === u.h) return true;
+  if (safeEqual_(hashV2_(pin, u.salt, 3000), u.h)) return true;
   var h = legacySha_(u.salt + ':' + pin);
   for (var i = 0; i < 3000; i++) h = legacySha_(h + u.salt + pin);
-  return h === u.h;
+  return safeEqual_(h, u.h);
 }
 function failKey_(uid) { return 'BB_F_' + uid; }
 function lockedOut_(uid) {
@@ -231,7 +231,8 @@ function checkCred_(uid, pin) {
     if (lockedOut_(uid)) throw new Error('اسم المستخدم أو الرقم السري غلط');
     return /^[a-z0-9._-]{3,30}$/.test(uid) ? getUser_(uid) : null;
   });
-  var ok = !!snap && snap.active !== false && verifyPin_(snap, pin);
+  var pinShape = /^[0-9]{6,12}$/.test(pin);
+  var ok = !!snap && snap.active !== false && pinShape && verifyPin_(snap, pin);
   var upgraded = ok && snap.scheme !== 'pbkdf2-sha256' ? newCred_(pin) : null;
   return locked_(function () {
     if (lockedOut_(uid)) throw new Error('اسم المستخدم أو الرقم السري غلط');
