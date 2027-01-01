@@ -416,6 +416,11 @@ const JPEG_FIXTURE = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAo
     const got = S.call(S.tok.keep, 'getPhotos', ['good-photo', 'fake-photo']);
     ok(got['good-photo'] === JPEG_FIXTURE && !got['fake-photo']);
   });
+  await T('11j', 'أسماء المستخدمين الطويلة أو غير الصالحة تُرفض برسالة موحدة دون أخطاء Cache', () => {
+    const S = fresh();
+    S.fails(() => S.c.login('x'.repeat(10000), '123456'), /اسم المستخدم أو الرقم السري غلط/);
+    S.fails(() => S.c.login('@@@', '123456'), /اسم المستخدم أو الرقم السري غلط/);
+  });
   await T('11h', 'تسجيل حدث قفل مؤقت بعد خمس محاولات دون تسجيل الرقم السري', () => {
     const S = fresh();
     for (let i = 0; i < 5; i++) S.fails(() => S.c.login('keep1', '000000'), /اسم المستخدم أو الرقم السري غلط/);
