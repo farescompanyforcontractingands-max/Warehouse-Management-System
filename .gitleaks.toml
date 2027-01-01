@@ -1,0 +1,10 @@
+title = "Warehouse Pro secret scanning"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Code_single.gs is a generated bundle with a base64-encoded UI; canonical sources and the decoded current bundle are scanned separately."
+paths = [
+  '''apps-script/Code_single\.gs''',
+]
