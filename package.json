@@ -8,10 +8,10 @@
     "android:build": "npm run android:prepare && cap sync android"
   },
   "dependencies": {
-    "@capacitor/android": "6.2.1",
-    "@capacitor/core": "6.2.1"
+    "@capacitor/android": "6.2.4",
+    "@capacitor/core": "6.2.4"
   },
   "devDependencies": {
-    "@capacitor/cli": "6.2.1"
+    "@capacitor/cli": "6.2.4"
   }
 }
