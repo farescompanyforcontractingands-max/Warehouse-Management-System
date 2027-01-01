@@ -25,6 +25,12 @@ function guardBundle_() {
     throw new Error('المشروع فيه Code.gs و Code_single.gs مع بعض. استخدمي ملف واحد بس: امسحي واحد منهم.');
 }
 
+function doGet() {
+  guardBundle_();
+  return HtmlService.createHtmlOutputFromFile('Index')
+    .setTitle('Warehouse Pro')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
 
 function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
 function sh_(name) {
@@ -3642,7 +3648,7 @@ var PAGE_B64_ = [
 '2LHZgtmFINin2YTYs9ix2Yog2KfZhNiw2Yog2KPZhti02KPZhyDZhdiv2YrYsSDYp9mE2YbYuNin2YUuPC9wPjxmb3JtIGlkPSJ3cExvZ2luIiBjbGFzcz0i',
 'Zm9ybSI+PGxhYmVsPtin2LPZhSDYp9mE2YXYs9iq2K7Yr9mFPGlucHV0IG5hbWU9InVpZCIgYXV0b2NvbXBsZXRlPSJ1c2VybmFtZSIgcmVxdWlyZWQgbWF4',
 'bGVuZ3RoPSIzMCIgc3R5bGU9ImRpcmVjdGlvbjpsdHIiPjwvbGFiZWw+PGxhYmVsPtin2YTYsdmC2YUg2KfZhNiz2LHZijxpbnB1dCBuYW1lPSJwaW4iIHR5',
-'cGU9InBhc3N3b3JkIiBpbnB1dG1vZGU9Im51bWVyaWMiIGF1dG9jb21wbGV0ZT0iY3VycmVudC1wYXNzd29yZCIgcmVxdWlyZWQgbWlubGVuZ3RoPSI2IiBt',
+'cGU9InBhc3N3b3JkIiBpbnB1dG1vZGU9Im51bWVyaWMiIGF1dG9jb21wbGV0ZT0iY3VycmVudC1wYXNzd29yZCIgcmVxdWlyZWQgbWlubGVuZ3RoPSI0IiBt',
 'YXhsZW5ndGg9IjEyIj48L2xhYmVsPjxsYWJlbCBjbGFzcz0iY2hrIiBzdHlsZT0iZGlzcGxheTpmbGV4O2dhcDo4cHg7YWxpZ24taXRlbXM6Y2VudGVyIj48',
 'aW5wdXQgdHlwZT0iY2hlY2tib3giIG5hbWU9InJlbWVtYmVyIiBzdHlsZT0id2lkdGg6YXV0byI+INiq2LDZg9ix2YbZiiDYudmE2Ykg2YfYsNinINin2YTY',
 'rNmH2KfYsjwvbGFiZWw+PGRpdiBpZD0id3BFcnIiIHN0eWxlPSJjb2xvcjp2YXIoLS1iYWQpO2ZvbnQtd2VpZ2h0OjcwMDttaW4taGVpZ2h0OjEuNGVtIj4n',
