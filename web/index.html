@@ -7,7 +7,24 @@ function user(){try{return JSON.parse(read(USER_KEY,sessionStorage)||read(USER_K
 function url(){const saved=read(URL_KEY,localStorage);if(saved)return saved;const p=location.pathname||'';if(location.hostname==='script.google.com'&&p.startsWith('/macros/s/')&&p.endsWith('/exec'))return location.origin+p;return ''}
 function clearAuth(){try{sessionStorage.removeItem(SESSION_KEY);sessionStorage.removeItem(USER_KEY);localStorage.removeItem(SESSION_KEY);localStorage.removeItem(USER_KEY)}catch(e){}}
 function storeAuth(data,remember){clearAuth();const store=remember?localStorage:sessionStorage;store.setItem(SESSION_KEY,data.token);store.setItem(USER_KEY,JSON.stringify(data.user||{}))}
+// Keep Apps Script's native bridge before installing the PWA compatibility proxy.
+const nativeScriptRun=window.google&&window.google.script&&window.google.script.run;
+function nativeCall(name,args){
+  return new Promise((resolve,reject)=>{
+    if(!nativeScriptRun){reject(new Error('اتصال Google Apps Script غير متاح'));return}
+    const runner=nativeScriptRun.withSuccessHandler(resolve).withFailureHandler(err=>reject(new Error(err&&err.message||String(err))));
+    runner[name].apply(runner,args||[]);
+  });
+}
 async function post(payload){
+  // When the app is opened from its Apps Script Web App URL, use the native
+  // google.script.run bridge. This avoids cross-origin fetch/redirect failures.
+  if(nativeScriptRun){
+    const fn=String(payload.fn||'');
+    if(fn==='bootstrap')return nativeCall('bootstrap',[]);
+    if(fn==='login')return nativeCall('login',payload.args||[]);
+    return nativeCall('api',[payload.token,fn,payload.args||[]]);
+  }
   const endpoint=url();if(!endpoint)throw new Error('أدخل رابط Google Apps Script Web App أولاً');
   const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload),redirect:'follow'});
   let result;try{result=await response.json()}catch(e){throw new Error('رد غير صالح من Google Apps Script. راجع رابط النشر')};
