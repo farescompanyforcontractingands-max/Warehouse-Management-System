@@ -225,7 +225,7 @@ function checkCred_(uid, pin) {
     if (lockedOut_(uid)) throw new Error('اسم المستخدم أو الرقم السري غلط');
     return /^[a-z0-9._-]{3,30}$/.test(uid) ? getUser_(uid) : null;
   });
-  var pinShape = /^[0-9]{6,12}$/.test(pin);
+  var pinShape = /^[0-9]{4,12}$/.test(pin);
   var ok = !!snap && snap.active !== false && pinShape && verifyPin_(snap, pin);
   var upgraded = ok && snap.scheme !== 'pbkdf2-sha256' ? newCred_(pin) : null;
   return locked_(function () {
