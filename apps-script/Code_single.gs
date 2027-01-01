@@ -228,22 +228,23 @@ function sameCred_(a, b) {
 function checkCred_(uid, pin) {
   uid = String(uid || '').trim().toLowerCase();
   pin = normPin_(pin);
+  var uidValid = /^[a-z0-9._-]{3,30}$/.test(uid), attemptKey = uidValid ? uid : '__invalid__';
   var snap = locked_(function () {
-    if (lockedOut_(uid)) throw new Error('اسم المستخدم أو الرقم السري غلط');
-    return /^[a-z0-9._-]{3,30}$/.test(uid) ? getUser_(uid) : null;
+    if (lockedOut_(attemptKey)) throw new Error('اسم المستخدم أو الرقم السري غلط');
+    return uidValid ? getUser_(uid) : null;
   });
   var pinShape = /^[0-9]{4,12}$/.test(pin);
   var ok = !!snap && snap.active !== false && pinShape && verifyPin_(snap, pin);
   var upgraded = ok && snap.scheme !== 'pbkdf2-sha256' ? newCred_(pin) : null;
   return locked_(function () {
-    if (lockedOut_(uid)) throw new Error('اسم المستخدم أو الرقم السري غلط');
-    if (!ok) { var failures = noteFail_(uid); if (failures === LOCK_MAX_ && /^[a-z0-9._-]{3,30}$/.test(uid)) audit_(null, 'authFailure', uid, 'temporary-lockout', '', { attempts: failures, windowSeconds: LOCK_SECS_ }, ''); throw new Error('اسم المستخدم أو الرقم السري غلط'); }
+    if (lockedOut_(attemptKey)) throw new Error('اسم المستخدم أو الرقم السري غلط');
+    if (!ok) { var failures = noteFail_(attemptKey); if (failures === LOCK_MAX_ && uidValid) audit_(null, 'authFailure', uid, 'temporary-lockout', '', { attempts: failures, windowSeconds: LOCK_SECS_ }, ''); throw new Error('اسم المستخدم أو الرقم السري غلط'); }
     var current = getUser_(snap.uid);
     if (!current || current.active === false || !sameCred_(current, snap)) {
-      noteFail_(uid);
+      noteFail_(attemptKey);
       throw new Error('اسم المستخدم أو الرقم السري غلط');
     }
-    CacheService.getScriptCache().remove(failKey_(uid));
+    CacheService.getScriptCache().remove(failKey_(attemptKey));
     if (upgraded) {
       current.scheme = upgraded.scheme; current.salt = upgraded.salt;
       current.iter = upgraded.iter; current.h = upgraded.h;
