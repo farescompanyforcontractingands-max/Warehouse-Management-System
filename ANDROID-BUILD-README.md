@@ -13,11 +13,10 @@ When the workflow succeeds, download the artifact named
 - `SHA256SUMS.txt` — checksum for integrity verification
 
 ## Important runtime requirement
-The current web application asks for a Google Apps Script Web App URL ending in
-`/exec` and its secret key. The APK packages that same web app; it does not
-create the missing backend or provide multi-device synchronization by itself.
-Configure only a properly deployed, secured backend. Never put a service-owner
-secret in a public repository.
+The v15 web application asks for the Google Apps Script Web App URL ending in
+`/exec`. The APK packages the v15 web app and uses Capacitor's native HTTP
+transport for its Apps Script requests; it does not create the backend or
+configure the endpoint automatically. Use only a properly deployed backend.
 
 ## Scope and safety
 The original web app files and database SQL are not changed by this Android build
