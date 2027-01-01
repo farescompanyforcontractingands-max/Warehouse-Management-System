@@ -73,6 +73,7 @@ function load(env, codePath) {
       getUuid: () => crypto.randomUUID(), formatDate: fmt, parseDate: (s) => new Date(s + 'T00:00:00Z'),
       DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
       computeDigest: (alg, s) => Array.from(crypto.createHash('sha256').update(s, 'utf8').digest()).map(b => b > 127 ? b - 256 : b),
+      base64Decode: s => Array.from(Buffer.from(String(s), 'base64')).map(b => b > 127 ? b - 256 : b),
       computeHmacSha256Signature: (value, key) => { const v = Array.isArray(value) ? Buffer.from(value.map(b => (b + 256) % 256)) : Buffer.from(String(value), 'utf8'); const k = Array.isArray(key) ? Buffer.from(key.map(b => (b + 256) % 256)) : Buffer.from(String(key), 'utf8'); return Array.from(crypto.createHmac('sha256', k).update(v).digest()).map(b => b > 127 ? b - 256 : b); }
     },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ text: s, setMimeType() { return this; } }) },
