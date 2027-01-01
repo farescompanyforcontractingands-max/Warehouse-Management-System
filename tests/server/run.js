@@ -108,7 +108,7 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
   await T('3g', 'محاولات رقم مستلم الكهرباء الخاطئة تقفل حسابه بعد 5', () => {
     const S = fresh(); const t = issue(S);
     for (let i = 0; i < 5; i++) try { S.call(S.tok.keep, 'signElectricalByPin', [t.id], 'elec1', '000000'); } catch (e) {}
-    S.fails(() => S.call(S.tok.keep, 'signElectricalByPin', [t.id], 'elec1', '333333'), /LOCKED/);
+    S.fails(() => S.call(S.tok.keep, 'signElectricalByPin', [t.id], 'elec1', '333333'), /اسم المستخدم أو الرقم السري غلط/);
   });
   await T('3h', 'كل بيانات الحركة مقفولة بعد التوقيع بما فيها الملاحظات', () => {
     const S = fresh(); const t = issue(S); S.call(S.tok.keep, 'signWarehouse', [t.id]);
@@ -256,7 +256,7 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     S.call(S.tok.admin, 'saveUser', { uid: 'keep1', name: 'Keeper One', role: 'viewer' }); S.fails(() => S.call(S.tok.keep, 'saveTx', [S.tx({ type: 'Receipt', ref: '' })]), /AUTH/);
   });
   await T('9g', 'قفل المحاولات: 5 أخطاء ⇒ قفل 10 دقائق (حتى بالرقم الصح) ثم يفتح، ومستخدم آخر لا يتأثر', () => {
-    const S = fresh(); for (let i = 0; i < 5; i++) S.fails(() => S.c.login('keep1', '000000'), /غلط/); S.fails(() => S.c.login('keep1', '111111'), /LOCKED/); ok(S.c.login('keep2', '222222').token);
+    const S = fresh(); for (let i = 0; i < 5; i++) S.fails(() => S.c.login('keep1', '000000'), /غلط/); S.fails(() => S.c.login('keep1', '111111'), /اسم المستخدم أو الرقم السري غلط/); ok(S.c.login('keep2', '222222').token);
     S.env.now += 601e3; ok(S.c.login('keep1', '111111').token);
   });
   await T('9h', 'المدير الأول مرة واحدة فقط (لا طريقة تأسيس ثانية) + الواجهة لا تنشئ مديراً', () => {
@@ -362,6 +362,34 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     S.fails(() => S.call(S.tok.admin, 'settleVariance', { ev, action: 'lost', reason: 'ثبت الفقد', date: '2026-02-31' }), /تاريخ التسوية/);
     ok(S.env.sheets.Tools_Custody.cell(5, 8) === 'Active');
     ok(!S.c.ledgerRows_().some(e => e.type === 'settle' && e.link === ev));
+  });
+  await T('11e', 'PBKDF2 لا يعمل أثناء الاحتفاظ بقفل المستند في أي مسار لإدارة PIN', () => {
+    const S = fresh(); let calls = 0;
+    const wrap = (c, env) => {
+      const original = c.pbkdf2Sha256_;
+      c.pbkdf2Sha256_ = function () {
+        ok(!env.lockHeld, 'PBKDF2 اشتغل والقفل ممسوك');
+        calls++;
+        return original.apply(this, arguments);
+      };
+    };
+    wrap(S.c, S.env);
+    S.c.login('keep1', '111111');
+    S.call(S.tok.admin, 'saveUser', { uid: 'newkeeper', name: 'New Keeper', role: 'keeper', pin: '666666' });
+    S.call(S.tok.admin, 'resetUserPin', 'newkeeper', '777777');
+    S.call(S.tok.keep, 'changeOwnPin', '111111', '888888');
+    S.c.resetAdminCore_('admin1', '999999');
+    const env = require('./fake-gas').makeEnv(), c = load(env, CODE);
+    wrap(c, env); c.createFirstAdmin_('Boss', 'boss1', '123456');
+    ok(calls >= 6, 'لم تمر كل مسارات توليد/تحقق PIN من الاختبار');
+  });
+  await T('11f', 'تغيير PIN الشخصي يطبق قفل المحاولات الخاطئة بنفس سياسة الدخول', () => {
+    const S = fresh();
+    for (let i = 0; i < 5; i++) S.fails(() => S.call(S.tok.keep, 'changeOwnPin', '000000', '999999'), /اسم المستخدم أو الرقم السري غلط/);
+    S.fails(() => S.call(S.tok.keep, 'changeOwnPin', '111111', '999999'), /اسم المستخدم أو الرقم السري غلط/);
+    S.env.now += 601e3;
+    S.call(S.tok.keep, 'changeOwnPin', '111111', '999999');
+    ok(S.c.login('keep1', '999999').token);
   });
 
   const w = Math.max(...results.map(r => r[1].length));
