@@ -33,8 +33,19 @@ jobs:
 
       - name: Scan all Git refs and current files for secrets
         run: |
-          /tmp/gitleaks git --log-opts="--all" --redact --verbose .
-          /tmp/gitleaks dir --redact --verbose .
+          /tmp/gitleaks git --config .gitleaks.toml --log-opts="--all" --redact --verbose .
+          /tmp/gitleaks dir --config .gitleaks.toml --redact --verbose .
+          node <<'NODE'
+          const fs = require('fs');
+          const source = fs.readFileSync('apps-script/Code_single.gs', 'utf8');
+          const part = source.split('var PAGE_B64_ = [')[1]?.split('];')[0] || '';
+          const encoded = [...part.matchAll(/'([^']+)'/g)].map(m => m[1]).join('');
+          const dir = '/tmp/warehouse-pro-decoded';
+          fs.mkdirSync(dir, { recursive: true });
+          fs.writeFileSync(dir + '/embedded-ui.html', Buffer.from(encoded, 'base64'));
+          fs.writeFileSync(dir + '/server.gs', source.split('var PAGE_B64_ = [')[0]);
+          NODE
+          /tmp/gitleaks dir --redact --verbose /tmp/warehouse-pro-decoded
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
