@@ -144,10 +144,13 @@ function hexBytes_(hex) {
 function bytesHex_(bytes) { return bytes.map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join(''); }
 // RFC 8018 PBKDF2-HMAC-SHA256. Production uses 600k rounds; tests inject a reduced count.
 function pbkdf2Sha256_(pin, saltHex, iterations) {
+  // Apps Script's byte-array HMAC overload accepts (valueBytes, keyBytes) only;
+  // the Charset overload is for string inputs. Convert the PIN to signed UTF-8 bytes.
+  var key = utf8Bytes_(String(pin)).map(function (b) { return b > 127 ? b - 256 : b; });
   var salt = hexBytes_(saltHex); salt.push(0, 0, 0, 1);
-  var u = Utilities.computeHmacSha256Signature(salt, String(pin), Utilities.Charset.UTF_8), t = u.slice();
+  var u = Utilities.computeHmacSha256Signature(salt, key), t = u.slice();
   for (var i = 1; i < iterations; i++) {
-    u = Utilities.computeHmacSha256Signature(u, String(pin), Utilities.Charset.UTF_8);
+    u = Utilities.computeHmacSha256Signature(u, key);
     for (var j = 0; j < t.length; j++) t[j] = t[j] ^ u[j];
   }
   return bytesHex_(t);
