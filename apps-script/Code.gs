@@ -872,6 +872,14 @@ function saveBrand_(ctx, d) {
 // ===== سندات العهدة والصور =====
 var CU = 'App_Custody', CP = 'App_CustodyPhotos';
 var PHOTO_RE = /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/;
+function validPhoto_(data) {
+  data = String(data || '');
+  if (data.length > 49000 || !PHOTO_RE.test(data)) return false;
+  try {
+    var b = Utilities.base64Decode(data.slice('data:image/jpeg;base64,'.length));
+    return b.length >= 4 && b[0] === -1 && b[1] === -40 && b[2] === -1 && b[b.length - 2] === -1 && b[b.length - 1] === -39;
+  } catch (e) { return false; }
+}
 function findRow_(s, id) {
   var n = s.getLastRow();
   if (n < 2) return 0;
@@ -915,7 +923,7 @@ function voidCust_(ctx, id, reason) {
   });
 }
 function savePhoto_(ctx, id, data) {
-  if (!ID_RE_.test(str_(id)) || !PHOTO_RE.test(String(data)) || String(data).length > 49000) throw new Error('صورة غير صالحة');
+  if (!ID_RE_.test(str_(id)) || !validPhoto_(data)) throw new Error('صورة غير صالحة');
   return locked_(function () {
     var s = textSheet_(CP, ['id', 'data']);
     var row = findRow_(s, id) || lastUsed_(s) + 1;
@@ -936,7 +944,7 @@ function getPhotos_(ctx, ids) {
     });
   }
   s.getRange(2, 1, s.getLastRow() - 1, 2).getValues().forEach(function (r) {
-    if (ids.indexOf(String(r[0])) >= 0 && (!allowed || allowed[String(r[0])]) && PHOTO_RE.test(String(r[1]))) out[r[0]] = r[1];
+    if (ids.indexOf(String(r[0])) >= 0 && (!allowed || allowed[String(r[0])]) && validPhoto_(String(r[1]))) out[r[0]] = r[1];
   });
   return out;
 }
