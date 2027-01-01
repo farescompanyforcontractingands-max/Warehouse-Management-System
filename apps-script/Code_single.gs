@@ -219,8 +219,9 @@ function lockedOut_(uid) {
   return (+v || 0) >= LOCK_MAX_;
 }
 function noteFail_(uid) {
-  var c = CacheService.getScriptCache(), k = failKey_(uid);
-  c.put(k, String((+c.get(k) || 0) + 1), LOCK_SECS_);
+  var c = CacheService.getScriptCache(), k = failKey_(uid), n = (+c.get(k) || 0) + 1;
+  c.put(k, String(n), LOCK_SECS_);
+  return n;
 }
 // يتحقق من رقم سري لمستخدم مع قفل المحاولات (يُستخدم في الدخول وفي اعتماد الكهرباء بالرقم السري)
 function sameCred_(a, b) {
@@ -242,7 +243,7 @@ function checkCred_(uid, pin) {
   var upgraded = ok && snap.scheme !== 'pbkdf2-sha256' ? newCred_(pin) : null;
   return locked_(function () {
     if (lockedOut_(uid)) throw new Error('اسم المستخدم أو الرقم السري غلط');
-    if (!ok) { noteFail_(uid); throw new Error('اسم المستخدم أو الرقم السري غلط'); }
+    if (!ok) { var failures = noteFail_(uid); if (failures === LOCK_MAX_ && /^[a-z0-9._-]{3,30}$/.test(uid)) audit_(null, 'authFailure', uid, 'temporary-lockout', '', { attempts: failures, windowSeconds: LOCK_SECS_ }, ''); throw new Error('اسم المستخدم أو الرقم السري غلط'); }
     var current = getUser_(snap.uid);
     if (!current || current.active === false || !sameCred_(current, snap)) {
       noteFail_(uid);
