@@ -643,13 +643,14 @@ function checkCount_(e) {
 }
 
 // ===== الحركات =====
+var TX_TYPES_ = ['Issue', 'Receipt', 'Shipment Receipt', 'Transfer Out', 'Transfer In', 'Return to Stock', 'Damaged Return', 'Return for Inspection', 'Release from Inspection', 'Return for Repair', 'Return from Repair', 'Damaged Disposal', 'Stock Adjustment (+)', 'Stock Adjustment (-)'];
 var NEED_REF_ = { 'Issue': 1, 'Transfer Out': 1, 'Transfer In': 1 };
 var NEED_SIGN_ = { 'Issue': 1, 'Transfer Out': 1 };
 function validateTx_(t, items) {
   if (!t || typeof t !== 'object') throw new Error('بيانات الحركة غير صالحة');
   if (!ID_RE_.test(str_(t.id))) throw new Error('رقم الحركة غير صالح');
   if (!(num_(t.qty) > 0) || num_(t.qty) > 1000000) throw new Error('الكمية لازم تكون أكبر من صفر');
-  if (!/^[A-Za-z][A-Za-z ()+\-\/]*$/.test(String(t.type)) || String(t.type).length > 40) throw new Error('نوع الحركة غير صحيح');
+  if (typeof t.type !== 'string' || TX_TYPES_.indexOf(t.type) < 0) throw new Error('نوع الحركة غير مسموح');
   if (['ABESO', 'AESO'].indexOf(t.wh) < 0 && !/^Damaged|^Return for|^Damaged Disposal/.test(String(t.type))) throw new Error('المخزن غير صحيح');
   if (t.wh && ['ABESO', 'AESO'].indexOf(t.wh) < 0) throw new Error('المخزن غير صحيح');
   if (!items[id_(t.item)]) throw new Error('رقم صنف غير معروف: ' + str_(t.item).slice(0, 20));
