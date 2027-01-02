@@ -48,7 +48,7 @@ assert.ok(appPage.includes('const nativeRun = window.google'), 'Apps Script nati
 assert.ok(appPage.includes('function callNative(payload)'), 'Apps Script native RPC wrapper is missing');
 assert.ok(appPage.includes('if(nativeRun) return await callNative(payload)'), 'Apps Script page does not prefer native RPC');
 assert.ok(appPage.includes("const response=await fetch(endpoint"), 'standalone PWA fetch fallback is missing');
-const bridgeScript = [...appPage.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)]
+const bridgeScript = [...appPage.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
   .map(match => match[2]).find(script => script.includes('const URL_KEY'));
 assert.ok(bridgeScript, 'v15 API bridge script is missing');
 function runBridgeSmoke(hasNative) {
