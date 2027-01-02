@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - warehouse-pro-hardening
+  pull_request:
+    branches:
+      - warehouse-pro-hardening
   workflow_dispatch:
 
 permissions:
