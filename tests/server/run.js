@@ -319,6 +319,16 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     S.fails(() => S.c.login('itertest', '246811'), /غلط/);
   });
 
+  await T('11e', 'عداد الأسماء غير الموجودة ذري: القفل المشغول يرفض مغلقًا، والخامسة تقفل المعرّف', () => {
+    const S = fresh();
+    S.env.scriptLockHeld = true;
+    S.fails(() => S.c.login('ghost-lock', '000000'), /SCRIPT_LOCK_NOT_REENTRANT/);
+    S.env.scriptLockHeld = false;
+    for (let i = 0; i < 4; i++) S.fails(() => S.c.login('ghost-atomic', '000000'), /غلط/);
+    S.fails(() => S.c.login('ghost-atomic', '000000'), /LOCKED/);
+    S.fails(() => S.c.login('ghost-atomic', '000000'), /LOCKED/);
+  });
+
   // ---------- 12: سياسة التوقيعات (Issue / Transfer Out / Return for Inspection فقط) ----------
   const sigOf = (S, id) => { const r = byId(S, id); return { w: /^Yes/.test(r[6]), e: /^Yes/.test(r[7]) }; };
   const savePending = (S, type) => {
