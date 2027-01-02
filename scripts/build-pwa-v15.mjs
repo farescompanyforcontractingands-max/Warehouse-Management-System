@@ -18,6 +18,8 @@ const tags = [
   '<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">',
   '<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">',
   '<meta name="apple-mobile-web-app-capable" content="yes">',
+  '<meta name="apple-mobile-web-app-title" content="Warehouse Pro">',
+  '<meta name="application-name" content="Warehouse Pro">',
   '<meta name="mobile-web-app-capable" content="yes">'
 ].join('\n');
 if (!html.includes('name="app-version" content="v15')) throw new Error('Source app-page.html is not v15.');
