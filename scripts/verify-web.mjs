@@ -44,6 +44,10 @@ for (const m of appPage.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
   appScripts++;
 }
 assert.ok(appScripts > 0, 'v15 Apps Script page has no inline scripts');
+assert.ok(appPage.includes('const nativeRun = window.google'), 'Apps Script native RPC bridge is missing');
+assert.ok(appPage.includes('function callNative(payload)'), 'Apps Script native RPC wrapper is missing');
+assert.ok(appPage.includes('if(nativeRun) return await callNative(payload)'), 'Apps Script page does not prefer native RPC');
+assert.ok(appPage.includes("const response=await fetch(endpoint"), 'standalone PWA fetch fallback is missing');
 const policy = appPage.match(/const needSign\s*=\s*t\s*=>\s*([^;]+);/);
 assert.ok(policy, 'v15 signature policy is missing');
 for (const type of ["Issue", "Transfer Out", "Return for Inspection"]) {
