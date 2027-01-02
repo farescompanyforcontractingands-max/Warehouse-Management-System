@@ -35,8 +35,30 @@ assert.ok(A.pinMatches('4821', { salt, h: A.legacyHashPin('4821', salt) }), 'leg
 assert.ok(A.pinMatches('4821', { salt, h: A.hashPin('4821', salt) }), 'new PIN must verify');
 assert.ok(!A.pinMatches('1111', { salt, h: A.hashPin('4821', salt) }), 'wrong PIN must fail');
 
-// 4) PWA files
+// 4) v15 Apps Script page source and its embedded copy must stay in sync.
+const appPage = fs.readFileSync('web-src/app-page.html', 'utf8');
+let appScripts = 0;
+for (const m of appPage.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)) {
+  if (/type\\s*=\\s*["']application\\/json["']/i.test(m[1]) || !m[2].trim()) continue;
+  new vm.Script(m[2], { filename: 'web-src/app-page.html#script' + appScripts });
+  appScripts++;
+}
+assert.ok(appScripts > 0, 'v15 Apps Script page has no inline scripts');
+const policy = appPage.match(/const needSign\\s*=\\s*t\\s*=>\\s*([^;]+);/);
+assert.ok(policy, 'v15 signature policy is missing');
+for (const type of ["Issue", "Transfer Out", "Return for Inspection"]) {
+  assert.ok(policy[1].includes("'" + type + "'"), 'signature required for ' + type);
+}
+assert.ok(!policy[1].includes('Release from Inspection'), 'Release from Inspection must not require signatures');
+const single = fs.readFileSync('apps-script/Code_single.gs', 'utf8');
+const embeddedBlock = single.match(/var PAGE_B64_\\s*=\\s*\\[([\\s\\S]*?)\\];/);
+assert.ok(embeddedBlock, 'Code_single.gs embedded page is missing');
+const embeddedBase64 = [...embeddedBlock[1].matchAll(/'([A-Za-z0-9+/=]+)'/g)].map(x => x[1]).join('');
+assert.ok(embeddedBase64.length > 0, 'Code_single.gs embedded page is empty');
+assert.equal(Buffer.from(embeddedBase64, 'base64').toString('utf8'), appPage, 'Code_single.gs page differs from web-src/app-page.html');
+
+// 5) PWA files (legacy standalone package; separate from the v15 Apps Script page).
 const dir = file.replace(/index\.html$/, '');
 for (const f of ['manifest.json', 'sw.js', 'icons/icon-192.png', 'icons/icon-512.png']) assert.ok(fs.existsSync(dir + f), 'missing ' + f);
 JSON.parse(fs.readFileSync(dir + 'manifest.json', 'utf8'));
-console.log(`verify-web OK: ${n} scripts compile, no secrets, SHA-256 standard, legacy PIN compatible, PWA files present`);
+console.log(`verify-web OK: ${n} PWA scripts + ${appScripts} v15 scripts compile; no secrets; PIN compatibility; v15 signature policy and Code_single embed match; PWA files present`);
