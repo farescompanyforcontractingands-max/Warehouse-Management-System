@@ -36,7 +36,9 @@ function makeEnv(opts = {}) {
   const items = mk('Items'); const itemRows = opts.items || [['00001', 'E-1', 'Item One', 'PC', 'N', 10, 10, 'ABESO'], ['00002', 'E-2', 'Item Two', 'PC', 'N', 50, 5], ['00003', 'E-3', 'Item Three', 'M', 'N', 0, 0]];
   const openA = opts.openA || { '00001': 10, '00002': 50, '00003': 0 }, openB = opts.openB || { '00001': 5, '00002': 5, '00003': 0 };
   Object.keys(openA).forEach((id, i) => { items.put(6 + i, 1, id); items.put(6 + i, 2, 'C-' + id); items.put(6 + i, 3, 'Item ' + id); items.put(6 + i, 4, 'PC'); items.put(6 + i, 9, openA[id]); items.put(6 + i, 13, openB[id]); items.put(6 + i, 8, 2); });
-  const app = mk('App_Transactions', 2001, 26); const tx = mk('Transactions', 2006, 20); tx.readonly = true;
+  // يطابق ملف الاختبار المرفوع: 220 صفاً و18 عموداً حتى R=Audit_Flag فقط.
+  // الكود يجب أن يقرأ هذا الحجم دون كتابة خارج القفل، ويوسّعه عند أول عملية كتابة فقط.
+  const app = mk('App_Transactions', 220, 18); const tx = mk('Transactions', 2006, 20); tx.readonly = true;
   tx.formulaAt = (r, c) => (r >= 7 && r <= 2006 && c === 1) ? '=App_Transactions!A' + (r - 5) : '';
   tx.hook = () => { for (let i = 0; i < 2000; i++) for (let j = 1; j <= 15; j++) { const v = app.cell(i + 2, j); tx.put(i + 7, j, v === undefined ? '' : v); } };
   const eff = () => { const rows = []; for (let i = 2; i <= 2001; i++) if (app.cell(i, 3) && app.cell(i, 2)) rows.push([app.cell(i, 2), String(app.cell(i, 3)), app.cell(i, 4), +app.cell(i, 5) || 0]); return rows; };
