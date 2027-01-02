@@ -239,10 +239,23 @@ function attemptCount_(uid, mode) {
   } finally { lock.releaseLock(); }
 }
 function lockedOut_(uid) { return attemptCount_(uid, 'check') >= LOCK_MAX_; }
-// معرّفات غير موجودة: عدّاد في CacheService (بيمسح نفسه) بدل Script Properties، علشان محدش يملّى مساحة التخزين بأسماء عشوائية.
+// معرّفات غير موجودة: عدّاد ذري قصير في CacheService بدل Script Properties لمنع ملء التخزين.
 function ghostKey_(uid) { return 'BB_GF_' + sha_(String(uid || '').slice(0, 256)); }
-function ghostCount_(uid) { return +CacheService.getScriptCache().get(ghostKey_(uid)) || 0; }
-function ghostFail_(uid) { var c = CacheService.getScriptCache(), n = ghostCount_(uid) + 1; c.put(ghostKey_(uid), String(n), LOCK_SECS_); return n; }
+function ghostAttempt_(uid, mode) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(5000);
+  try {
+    var cache = CacheService.getScriptCache(), key = ghostKey_(uid);
+    var n = Math.max(0, Number(cache.get(key)) || 0);
+    if (mode === 'fail') {
+      n++;
+      cache.put(key, String(n), LOCK_SECS_);
+    }
+    return n;
+  } finally { lock.releaseLock(); }
+}
+function ghostCount_(uid) { return ghostAttempt_(uid, 'check'); }
+function ghostFail_(uid) { return ghostAttempt_(uid, 'fail'); }
 function noteFail_(uid) { return attemptCount_(uid, 'fail'); }
 function sameCredential_(a, b) {
   return !!a && !!b && a.uid === b.uid && a.scheme === b.scheme && a.salt === b.salt &&
@@ -253,10 +266,10 @@ function sameCredential_(a, b) {
 function checkCred_(uid, pin) {
   uid = String(uid || '').toLowerCase();
   var u = /^[a-z0-9._-]{3,30}$/.test(uid) ? getUser_(uid) : null;
-  if (u ? lockedOut_(uid) : ghostCount_(uid) >= LOCK_MAX_) throw new Error('LOCKED: المحاولات كتير. جرّبي بعد 10 دقائق');
+  if (u ? lockedOut_(uid) : ghostAttempt_(uid, 'fail') >= LOCK_MAX_) throw new Error('LOCKED: المحاولات كتير. جرّبي بعد 10 دقائق');
   var ok = !!u && u.active !== false && verifyPin_(u, pin);
   if (!ok) {
-    if ((u ? noteFail_(uid) : ghostFail_(uid)) >= LOCK_MAX_) throw new Error('LOCKED: المحاولات كتير. جرّبي بعد 10 دقائق');
+    if (u && noteFail_(uid) >= LOCK_MAX_) throw new Error('LOCKED: المحاولات كتير. جرّبي بعد 10 دقائق');
     throw new Error('اسم المستخدم أو الرقم السري غلط');
   }
   var upgraded = u.scheme !== 'pbkdf2-sha256' ? newCred_(normPin_(pin)) : null;
