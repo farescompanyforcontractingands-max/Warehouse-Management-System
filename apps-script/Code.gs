@@ -4,8 +4,9 @@
 var TX = 'Transactions', APP = 'App_Transactions', TX_FIRST = 7, APP_FIRST = 2, ROWS = 2000, ID_COL = 17; // Q
 var F = ['date','type','item','wh','qty','ref','wsig','esig','recv','hand','cond','serial','loc','xref','notes']; // A..O
 // أعمدة إضافية في App_Transactions (بعد Entered_By/Entered_At): توقيعات موثّقة + ربط الإلغاء
-var C_WBY = 20, C_WAT = 21, C_WMT = 22, C_EBY = 23, C_EAT = 24, C_EMT = 25, C_VOID = 26; // T..Z
-var LAST_COL = 26;
+// R في نسخة الشيت الحالية هو Audit_Flag؛ نحافظ عليه ونضع بيانات النظام من S إلى AA.
+var C_WBY = 21, C_WAT = 22, C_WMT = 23, C_EBY = 24, C_EAT = 25, C_EMT = 26, C_VOID = 27; // U..AA
+var LAST_COL = 27;
 var BB_SPLIT_ = true; // @split-only  (يُحذف تلقائياً من Code_single.gs)
 // حماية: لو الملفين Code.gs و Code_single.gs اتحطوا مع بعض، التطبيق يرفض يشتغل برسالة واضحة
 function guardBundle_() {
@@ -497,7 +498,7 @@ function getData_(ctx) {
       min: r[7] === '' ? null : num_(r[7]), openA: num_(r[8]), openB: num_(r[12]) };
   });
   var tx = [];
-  var appIds = sh_(APP).getRange(APP_FIRST, ID_COL, ROWS, 10).getValues();
+  var appIds = sh_(APP).getRange(APP_FIRST, ID_COL, ROWS, 11).getValues();
   rows_(TX, TX_FIRST, 15).forEach(function (r, k) {
     if (r[0] === '' && r[2] === '') return;
     var t = {};
@@ -507,7 +508,7 @@ function getData_(ctx) {
     t.id = appId || 'row' + (TX_FIRST + k);
     t.sheet = !appId;
     t.at = k;
-    if (appId) { t.by = str_(appIds[k][1]); t.ts = str_(appIds[k][2]); t.wby = str_(appIds[k][3]); t.wat = str_(appIds[k][4]); t.wmt = str_(appIds[k][5]); t.eby = str_(appIds[k][6]); t.eat = str_(appIds[k][7]); t.emt = str_(appIds[k][8]); t.voidLink = str_(appIds[k][9]); }
+    if (appId) { t.by = str_(appIds[k][2]); t.ts = str_(appIds[k][3]); t.wby = str_(appIds[k][4]); t.wat = str_(appIds[k][5]); t.wmt = str_(appIds[k][6]); t.eby = str_(appIds[k][7]); t.eat = str_(appIds[k][8]); t.emt = str_(appIds[k][9]); t.voidLink = str_(appIds[k][10]); }
     tx.push(t);
   });
   var hist = rows_('History_2026', 5, 14).filter(function (r) { return r[4] !== ''; }).map(function (r) {
@@ -595,10 +596,10 @@ function writeTx_(ctx, s, row, t, sigs) {
   values.push('BENBAN|ITEM|' + t.item, safe_(t.id)); // P, Q
   s.getRange(row, 3).setNumberFormat('@');
   s.getRange(row, 6, 1, 10).setNumberFormat('@');
-  var head = s.getRange(1, ID_COL + 1, 1, LAST_COL - ID_COL);
-  if (s.getRange(1, ID_COL + 1).getValue() === '') head.setValues([['Entered_By', 'Entered_At', 'WSig_By', 'WSig_At', 'WSig_Method', 'ESig_By', 'ESig_At', 'ESig_Method', 'Void_Link']]);
+  var head = s.getRange(1, C_WBY - 2, 1, 9);
+  if (s.getRange(1, C_WBY - 2).getValue() === '') head.setValues([['Entered_By', 'Entered_At', 'WSig_By', 'WSig_At', 'WSig_Method', 'ESig_By', 'ESig_At', 'ESig_Method', 'Void_Link']]);
   s.getRange(row, 1, 1, ID_COL).setValues([values]);
-  s.getRange(row, ID_COL + 1, 1, 2).setValues([[safe_(ctx.name + ' (' + ctx.uid + ')'), now_().slice(0, 16)]]);
+  s.getRange(row, C_WBY - 2, 1, 2).setValues([[safe_(ctx.name + ' (' + ctx.uid + ')'), now_().slice(0, 16)]]);
 }
 // صف فاضي في App_Transactions وقصاده صف معادلات سليم في Transactions
 function freeRows_(s, count) {
@@ -617,8 +618,8 @@ function writeAll_(ctx, s, rows, list, sigsOf) {
   if (!rows.length || rows.length !== list.length) throw new Error('دفعة الحركات غير مكتملة');
   for (var i = 1; i < rows.length; i++) if (rows[i] !== rows[0] + i)
     throw new Error('صفوف الحركات غير متصلة بسبب نقص معادلات في App_Transactions. لم تتم الكتابة.');
-  var head = s.getRange(1, ID_COL + 1, 1, LAST_COL - ID_COL);
-  if (s.getRange(1, ID_COL + 1).getValue() === '')
+  var head = s.getRange(1, C_WBY - 2, 1, 9);
+  if (s.getRange(1, C_WBY - 2).getValue() === '')
     head.setValues([['Entered_By', 'Entered_At', 'WSig_By', 'WSig_At', 'WSig_Method', 'ESig_By', 'ESig_At', 'ESig_Method', 'Void_Link']]);
   var stamp = now_().slice(0, 16);
   var matrix = list.map(function (t) {
@@ -629,12 +630,14 @@ function writeAll_(ctx, s, rows, list, sigsOf) {
       if (f === 'esig') return sigsOf(t).e;
       return safe_(t[f]);
     });
-    v.push('BENBAN|ITEM|' + t.item, safe_(t.id), safe_(ctx.name + ' (' + ctx.uid + ')'), stamp);
+    v.push('BENBAN|ITEM|' + t.item, safe_(t.id));
     return v;
   });
+  var meta = list.map(function (t) { return [safe_(ctx.name + ' (' + ctx.uid + ')'), stamp, '', '', '', '', '', '', '']; });
   s.getRange(rows[0], 3, rows.length, 1).setNumberFormat('@');
   s.getRange(rows[0], 6, rows.length, 10).setNumberFormat('@');
-  s.getRange(rows[0], 1, rows.length, 19).setValues(matrix);
+  s.getRange(rows[0], 1, rows.length, ID_COL).setValues(matrix);
+  s.getRange(rows[0], C_WBY - 2, rows.length, 9).setValues(meta);
 }
 
 // ===== أرصدة =====
@@ -731,9 +734,9 @@ function checkTransfers_(list) {
 // منع تكرار نفس (Ref + النوع + الصنف + المخزن + السيريال). الصرف والمرتجع على نفس الـ Ref مسموحين (نوع مختلف)
 function dupKey_(ref, type, item, wh, serial) { return [str_(ref).toUpperCase(), str_(type), id_(item), str_(wh), str_(serial)].join('|'); }
 function checkDup_(fresh) {
-  var seen = {}, meta = sh_(APP).getRange(APP_FIRST, ID_COL, ROWS, 10).getValues();
+  var seen = {}, meta = sh_(APP).getRange(APP_FIRST, ID_COL, ROWS, 11).getValues();
   rows_(TX, TX_FIRST, 15).forEach(function (r, k) {
-    var voidLink = k < meta.length ? str_(meta[k][9]) : '';
+    var voidLink = k < meta.length ? str_(meta[k][10]) : '';
     if (/^VOIDED_BY:/.test(voidLink) || /^VOID_OF:/.test(voidLink)) return;
     if (str_(r[5]) !== '') seen[dupKey_(r[5], r[1], r[2], r[3], r[11])] = 1;
   });
