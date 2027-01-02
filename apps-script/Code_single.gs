@@ -1290,7 +1290,7 @@ function doPost(e) {
   }
 }
 
-// ===== الواجهة (Index.html) مدمجة هنا – لا تعدّلي هذا الجزء =====
+// ===== الواجهة (app-page.html) مدمجة هنا – لا تعدّلي هذا الجزء =====
 var PAGE_B64_ = [
 'PCFkb2N0eXBlIGh0bWw+CjxodG1sIGxhbmc9ImFyIiBkaXI9InJ0bCI+CjxoZWFkPgo8bWV0YSBj',
 'aGFyc2V0PSJ1dGYtOCI+CjxzdHlsZT5ib2R5e21hcmdpbjowfVtoaWRkZW5de2Rpc3BsYXk6bm9u',
