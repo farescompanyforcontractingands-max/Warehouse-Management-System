@@ -38,20 +38,20 @@ assert.ok(!A.pinMatches('1111', { salt, h: A.hashPin('4821', salt) }), 'wrong PI
 // 4) v15 Apps Script page source and its embedded copy must stay in sync.
 const appPage = fs.readFileSync('web-src/app-page.html', 'utf8');
 let appScripts = 0;
-for (const m of appPage.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)) {
-  if (/type\\s*=\\s*["']application\\/json["']/i.test(m[1]) || !m[2].trim()) continue;
+for (const m of appPage.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+  if (/type\s*=\s*["']application\/json["']/i.test(m[1]) || !m[2].trim()) continue;
   new vm.Script(m[2], { filename: 'web-src/app-page.html#script' + appScripts });
   appScripts++;
 }
 assert.ok(appScripts > 0, 'v15 Apps Script page has no inline scripts');
-const policy = appPage.match(/const needSign\\s*=\\s*t\\s*=>\\s*([^;]+);/);
+const policy = appPage.match(/const needSign\s*=\s*t\s*=>\s*([^;]+);/);
 assert.ok(policy, 'v15 signature policy is missing');
 for (const type of ["Issue", "Transfer Out", "Return for Inspection"]) {
   assert.ok(policy[1].includes("'" + type + "'"), 'signature required for ' + type);
 }
 assert.ok(!policy[1].includes('Release from Inspection'), 'Release from Inspection must not require signatures');
 const single = fs.readFileSync('apps-script/Code_single.gs', 'utf8');
-const embeddedBlock = single.match(/var PAGE_B64_\\s*=\\s*\\[([\\s\\S]*?)\\];/);
+const embeddedBlock = single.match(/var PAGE_B64_\s*=\s*\[([\s\S]*?)\];/);
 assert.ok(embeddedBlock, 'Code_single.gs embedded page is missing');
 const embeddedBase64 = [...embeddedBlock[1].matchAll(/'([A-Za-z0-9+/=]+)'/g)].map(x => x[1]).join('');
 assert.ok(embeddedBase64.length > 0, 'Code_single.gs embedded page is empty');
