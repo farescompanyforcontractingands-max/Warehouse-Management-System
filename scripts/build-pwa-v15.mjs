@@ -7,8 +7,10 @@ let html = fs.readFileSync(path.join(root, 'web-src', 'app-page.html'), 'utf8');
 const jsqrPath = path.join(root, 'web-src', 'node_modules', 'jsqr', 'dist', 'jsQR.js');
 const qrPath = path.join(root, 'web-src', 'node_modules', 'qrcode-generator', 'qrcode.js');
 for (const p of [jsqrPath, qrPath]) if (!fs.existsSync(p)) throw new Error('Missing PWA library: ' + p + '. Run npm ci --prefix web-src first.');
-const jsqr = fs.readFileSync(jsqrPath, 'utf8').replace(/<\/script/gi, '<\\/script');
-const qr = fs.readFileSync(qrPath, 'utf8').replace(/<\/script/gi, '<\\/script');
+const vendorDir = path.join(root, 'web', 'vendor');
+fs.mkdirSync(vendorDir, { recursive: true });
+fs.copyFileSync(jsqrPath, path.join(vendorDir, 'jsQR.js'));
+fs.copyFileSync(qrPath, path.join(vendorDir, 'qrcode.js'));
 const tags = [
   '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
   '<meta name="theme-color" content="#0f6b5c">',
@@ -23,8 +25,8 @@ if (!html.includes('id="base"')) throw new Error('v15 page is missing its data b
 const jsqrTag = '<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>';
 const qrTag = '<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>';
 if (!html.includes(jsqrTag) || !html.includes(qrTag)) throw new Error('Expected QR library tags were not found in v15 page.');
-html = html.replace(jsqrTag, '<script>' + jsqr + '</script>');
-html = html.replace(qrTag, '<script>' + qr + '</script>');
+html = html.replace(jsqrTag, '<script src="vendor/jsQR.js"></script>');
+html = html.replace(qrTag, '<script src="vendor/qrcode.js"></script>');
 html = html.replace('</head>', tags + '\n</head>');
 fs.writeFileSync(path.join(root, 'web', 'index.html'), html, 'utf8');
 console.log('Built standalone Warehouse Pro v15 PWA from web-src/app-page.html');
