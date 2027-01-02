@@ -82,7 +82,7 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
   });
   await T('3b', 'توقيع المخزن فقط لا يوقّع الكهرباء + تسجيل الهوية والوقت', () => {
     const S = fresh(); const t = issue(S); S.call(S.tok.keep, 'signWarehouse', [t.id]); const r = byId(S, t.id);
-    ok(r[6] === 'Yes - نعم' && r[7] === 'No - لا', 'esig اتغير'); ok(/keep1/.test(r[19]) && /^2026-12-29|^2026-12-28/.test(r[20]) && r[21] === 'session', JSON.stringify(r.slice(19, 22)));
+    ok(r[6] === 'Yes - نعم' && r[7] === 'No - لا', 'esig اتغير'); ok(/keep1/.test(r[20]) && /^2026-12-29|^2026-12-28/.test(r[21]) && r[22] === 'session', JSON.stringify(r.slice(20, 23)));
     S.fails(() => S.call(S.tok.keep, 'signWarehouse', [t.id]), /قبل كده/);
   });
   await T('3c', 'أمين المخزن/المدير لا يستطيع توقيع الكهرباء مباشرة (role)', () => {
@@ -92,7 +92,7 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
   });
   await T('3d', 'مستلم الكهرباء يوقّع بنفسه من جهازه (self-login) وباسمه فقط', () => {
     const S = fresh(); const t = issue(S); const t2 = issue(S, { recv: 'Omar Elec' });
-    S.call(S.tok.elec, 'signElectrical', [t.id]); const r = byId(S, t.id); ok(r[7] === 'Yes - نعم' && /elec1/.test(r[22]) && r[24] === 'self-login' && r[23].length >= 16);
+    S.call(S.tok.elec, 'signElectrical', [t.id]); const r = byId(S, t.id); ok(r[7] === 'Yes - نعم' && /elec1/.test(r[23]) && r[25] === 'self-login' && r[24].length >= 16);
     S.fails(() => S.call(S.tok.elec, 'signElectrical', [t2.id]), /مش باسم/); ok(byId(S, t2.id)[7] === 'No - لا');
     S.fails(() => S.call(S.tok.elec, 'signWarehouse', [t.id]), /FORBIDDEN/);
   });
@@ -102,7 +102,7 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     S.fails(() => S.call(S.tok.keep, 'signElectricalByPin', [t.id], 'keep1', '111111'), /مش مستلم كهرباء/);
     S.fails(() => S.call(S.tok.keep, 'signElectricalByPin', [t.id], 'elec2', '444444'), /مش باسم/);
     S.call(S.tok.keep, 'signElectricalByPin', [t.id], 'elec1', '333333'); const r = byId(S, t.id);
-    ok(r[7] === 'Yes - نعم' && /elec1/.test(r[22]) && r[24] === 'pin-on-device:keep1', JSON.stringify(r.slice(22, 25)));
+    ok(r[7] === 'Yes - نعم' && /elec1/.test(r[23]) && r[25] === 'pin-on-device:keep1', JSON.stringify(r.slice(23, 26)));
     S.fails(() => S.call(S.tok.keep, 'signElectricalByPin', [t.id], 'elec1', '333333'), /قبل كده/);
   });
   await T('3f', 'لا توجد دالة توقيع تلقائي للطرفين (signTx القديمة غير موجودة)', () => {
@@ -126,8 +126,8 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     S.fails(() => S.call(S.tok.keep, 'voidTx', t.id, 'غلط'), /FORBIDDEN/); S.fails(() => S.call(S.tok.admin, 'voidTx', t.id, ''), /مطلوب/);
     S.call(S.tok.admin, 'voidTx', t.id, 'تسجيل بالخطأ');
     ok(S.avail('00001', 'ABESO') === 10); const rs = S.rows(); ok(rs.length === 2);
-    const rev = rs.find(r => /^VOID_OF/.test(r[25])); ok(rev[1] === 'Return to Stock' && rev[13] === 'VOID:' + t.id && /تسجيل بالخطأ/.test(rev[14]));
-    ok(byId(S, t.id)[25] === 'VOIDED_BY:' + rev[16]);
+    const rev = rs.find(r => /^VOID_OF/.test(r[26])); ok(rev[1] === 'Return to Stock' && rev[13] === 'VOID:' + t.id && /تسجيل بالخطأ/.test(rev[14]));
+    ok(byId(S, t.id)[26] === 'VOIDED_BY:' + rev[16]);
     const a = S.audit().find(r => r[1] === 'voidTx'); ok(a && a[9] === 'تسجيل بالخطأ' && a[6] === 'admin1', 'سجل التدقيق');
     S.fails(() => S.call(S.tok.admin, 'voidTx', t.id, 'تاني'), /ملغاة/); S.fails(() => S.call(S.tok.admin, 'voidTx', rev[16], 'عكس العكس'), /عكسية/);
   });
@@ -360,6 +360,14 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     const rel = S.tx({ type: 'Release from Inspection', qty: 1, ref: '', recv: 'Ahmed Elec' }); S.call(S.tok.keep, 'saveTx', [rel]); const s = sigOf(S, rel.id); ok(s.w && s.e);
     S.fails(() => S.call(S.tok.keep, 'signWarehouse', [rel.id]), /مش محتاجة توقيع/); S.fails(() => S.call(S.tok.elec, 'signElectrical', [rel.id]), /مش محتاجة توقيع/);
     S.call(S.tok.keep, 'updateTx', [rel.id], { notes: 'مسموح: لا توقيع مطلوب' });
+  });
+  await T('12-schema', 'App_Transactions: R=Audit_Flag محفوظ، والبيانات الوصفية S:AA تُكتب تحت القفل فقط', () => {
+    const S = fresh(); S.app.put(2, 18, 'KEEP_AUDIT_FLAG');
+    const t = S.tx({ qty: 1 }); S.call(S.tok.keep, 'saveTx', [t]);
+    const r = byId(S, t.id);
+    ok(S.app.cell(2, 18) === 'KEEP_AUDIT_FLAG', 'اتكتب فوق Audit_Flag');
+    ok(S.app.getMaxColumns() >= 27, 'الأعمدة S:AA لم تُجهز');
+    ok(/keep1/.test(r[18]) && r[19] !== '' && r[20] === '', 'ترتيب metadata غير صحيح');
   });
   await T('12-types', 'النوع "Inspection" غير موجود ويُرفض، وأنواع بدون توقيع (Receipt/Return to Stock/Damaged Return) تُحفظ مكتملة', () => {
     const S = fresh(); S.fails(() => S.call(S.tok.keep, 'saveTx', [S.tx({ type: 'Inspection', ref: '' })]), null);
