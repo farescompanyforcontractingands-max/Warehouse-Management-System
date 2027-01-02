@@ -69,7 +69,7 @@ function runBridgeSmoke(hasNative) {
   const window = { WP_API_ENDPOINT: 'https://example.invalid/exec', addEventListener() {} };
   if (native) window.google = { script: { run: native } };
   const context = {
-    window, localStorage: local, sessionStorage: session, Promise,
+    window, localStorage: local, sessionStorage: session, navigator: {}, Promise,
     fetch: async (url, options) => {
       calls.push(['fetch', url, options.method]);
       return { json: async () => ({ ok: true, data: { needsSetup: false } }) };
