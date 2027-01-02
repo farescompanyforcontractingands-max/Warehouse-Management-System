@@ -4,8 +4,9 @@
   "private": true,
   "description": "Android wrapper for the Warehouse Pro web application",
   "scripts": {
-    "android:prepare": "node scripts/prepare-web.js",
-    "android:build": "npm run android:prepare && cap sync android"
+    "android:prepare": "npm run web:build && node scripts/prepare-web.js",
+    "android:build": "npm run android:prepare && cap sync android",
+    "web:build": "npm ci --prefix web-src --no-audit --no-fund && node scripts/build-pwa-v15.mjs"
   },
   "dependencies": {
     "@capacitor/android": "6.2.1",
