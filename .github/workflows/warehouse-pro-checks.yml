@@ -11,6 +11,7 @@ on:
 jobs:
   server-and-web:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v4
