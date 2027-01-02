@@ -501,7 +501,8 @@ function getData_(ctx) {
       min: r[7] === '' ? null : num_(r[7]), openA: num_(r[8]), openB: num_(r[12]) };
   });
   var tx = [];
-  var appIds = sh_(APP).getRange(APP_FIRST, ID_COL, ROWS, 11).getValues();
+  var appSheet = sh_(APP), appMetaWidth = Math.max(1, Math.min(11, appSheet.getMaxColumns() - ID_COL + 1));
+  var appIds = appSheet.getRange(APP_FIRST, ID_COL, ROWS, appMetaWidth).getValues();
   rows_(TX, TX_FIRST, 15).forEach(function (r, k) {
     if (r[0] === '' && r[2] === '') return;
     var t = {};
