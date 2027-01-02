@@ -6,7 +6,7 @@
 // الملف ده مكمّل للملف الواحد Code_single.gs (أو Code.gs) في نفس المشروع. متعدّش تنشريه على الشيت الأصلي.
 
 var ST_PIN_ = { admin: '900001', keeper: '900002', keeper2: '900003', electrical: '900004', viewer: '900005' };
-var ST_RECV_ = 'SELFTEST RECV';
+var ST_RECV_ = 'Ziad Mostafa';
 
 function runSelfTest() {
   var name = SpreadsheetApp.getActiveSpreadsheet().getName();
@@ -175,15 +175,15 @@ function stRun_() {
       var rows = countRows(); call(tok.keeper, 'saveTx', [[issue]]); ok(countRows() === rows, 'إعادة الإرسال كررت الصف');
     });
     var toolSerial = 'STSER' + stamp, toolId;
-    function findTool() { var d = call(tok.keeper, 'getData'); var t = (d.tools || []).filter(function (x) { return x.serial === toolSerial || x.serial === toolSerial; }).pop(); return t; }
+    function findTool() { var d = call(tok.keeper, 'getData'); var t = (d.tools || []).filter(function (x) { return x.serial === toolSerial; }).pop(); return t; }
     test('18', 'العهدة: تسليم ثم نقل لشخص آخر (الحائز السابق محفوظ) ثم فقد بسبب', function () {
       call(tok.keeper, 'saveTool', [{ code: 'ST-T1', name: 'SELFTEST Tool', serial: toolSerial, who: ST_RECV_, wh: 'ABESO', date: today, ref: ref() }]);
       var t = findTool(); ok(t, 'العهدة ماظهرتش'); toolId = t.id;
       fails(function () { call(tok.keeper, 'transferTool', [{ id: toolId, to: ST_RECV_, reason: 'نفس الحائز', date: today }]); }, /نفس الحائز/);
-      call(tok.keeper, 'transferTool', [{ id: toolId, to: 'SELFTEST OTHER', reason: 'نقل تجربة', date: today }]);
+      call(tok.keeper, 'transferTool', [{ id: toolId, to: 'Ahmed Fahmy', reason: 'نقل تجربة', date: today }]);
       var led = call(tok.keeper, 'getCustodyLedger', [toolId]); var tr = led.filter(function (e) { return e.type === 'transfer'; })[0];
-      ok(tr && tr.from === ST_RECV_ && tr.to === 'SELFTEST OTHER', 'الحائز السابق مش متسجل');
-      var moved = (call(tok.keeper, 'getData').tools || []).filter(function (x) { return x.serial === toolSerial && x.who === 'SELFTEST OTHER'; }).pop();
+      ok(tr && tr.from === ST_RECV_ && tr.to === 'Ahmed Fahmy', 'الحائز السابق مش متسجل');
+      var moved = (call(tok.keeper, 'getData').tools || []).filter(function (x) { return x.serial === toolSerial && x.who === 'Ahmed Fahmy'; }).pop();
       ok(moved && moved.id !== toolId, 'مفيش عهدة جديدة للحائز الجديد'); var newId = moved.id;
       fails(function () { call(tok.keeper, 'lostTool', [{ id: newId, reason: '', date: today }]); }, /مطلوب/);
       call(tok.keeper, 'lostTool', [{ id: newId, reason: 'ضاعت في التجربة', date: today }]);
