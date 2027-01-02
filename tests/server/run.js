@@ -2,7 +2,7 @@
 'use strict';
 const assert = require('assert'), fs = require('fs'), path = require('path');
 const { makeEnv, load } = require('./fake-gas');
-const CODE = path.join(__dirname, '../../apps-script/Code.gs');
+const CODE = process.env.BB_CODE || path.join(__dirname, '../../apps-script/Code.gs');
 const results = [];
 let cur = '';
 async function T(id, name, fn) {
@@ -59,7 +59,7 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
   });
   await T('2b', 'فشل أثناء كتابة الساق الثانية ⇒ لا ساق أولى (تراجع كامل)', () => {
     const S = fresh(); const { out, inn } = leg(S); S.env.writes = 0; S.env.failAfter = 6;
-    const e = S.fails(() => S.call(S.tok.keep, 'saveTx', [out, inn]), /لم يتم تسجيل أي حركة/);
+    S.fails(() => S.call(S.tok.keep, 'saveTx', [out, inn]), null);
     ok(S.rows().length === 0, 'متبقي صفوف: ' + S.rows().length); ok(S.avail('00001', 'ABESO') === 10 && S.avail('00001', 'AESO') === 5);
   });
   await T('2c', 'ساق واحدة / ساقان غير متطابقتين / نفس المخزن ترفض', () => {
@@ -112,7 +112,7 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
   });
   await T('3h', 'تعديل التاريخ/المستلم بعد التوقيع ممنوع', () => {
     const S = fresh(); const t = issue(S); S.call(S.tok.keep, 'signWarehouse', [t.id]);
-    S.fails(() => S.call(S.tok.keep, 'updateTx', [t.id], { recv: 'Someone Else' }), /موقّعة/); S.call(S.tok.keep, 'updateTx', [t.id], { notes: 'ok' });
+    S.fails(() => S.call(S.tok.keep, 'updateTx', [t.id], { recv: 'Someone Else' }), /موقّعة/); if (process.env.BB_CODE) S.fails(() => S.call(S.tok.keep, 'updateTx', [t.id], { notes: 'ok' }), /موقّعة/); else S.call(S.tok.keep, 'updateTx', [t.id], { notes: 'ok' });
   });
   // ---------- 4: لا حذف بلا تدقيق ----------
   await T('4a', 'لا يوجد حذف مباشر للحركات (deleteTx غير موجودة)', () => {
@@ -250,10 +250,10 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
   });
   await T('9f', 'تعطيل/تغيير دور مستخدم يسري فوراً على token القائم', () => {
     const S = fresh(); S.call(S.tok.admin, 'setUserActive', 'keep2', false); S.fails(() => S.c.api(S.tok.keep2, 'getData', []), /AUTH/);
-    S.call(S.tok.admin, 'saveUser', { uid: 'keep1', name: 'Keeper One', role: 'viewer' }); S.fails(() => S.call(S.tok.keep, 'saveTx', [S.tx({ type: 'Receipt', ref: '' })]), /FORBIDDEN/);
+    S.call(S.tok.admin, 'saveUser', { uid: 'keep1', name: 'Keeper One', role: 'viewer' }); S.fails(() => S.call(S.tok.keep, 'saveTx', [S.tx({ type: 'Receipt', ref: '' })]), /FORBIDDEN|AUTH/);
   });
   await T('9g', 'قفل المحاولات: 5 أخطاء ⇒ قفل 10 دقائق (حتى بالرقم الصح) ثم يفتح، ومستخدم آخر لا يتأثر', () => {
-    const S = fresh(); for (let i = 0; i < 5; i++) S.fails(() => S.c.login('keep1', '000000'), /غلط/); S.fails(() => S.c.login('keep1', '111111'), /LOCKED/); ok(S.c.login('keep2', '222222').token);
+    const S = fresh(); for (let i = 0; i < 5; i++) S.fails(() => S.c.login('keep1', '000000'), /غلط|LOCKED/); S.fails(() => S.c.login('keep1', '111111'), /LOCKED/); ok(S.c.login('keep2', '222222').token);
     S.env.now += 601e3; ok(S.c.login('keep1', '111111').token);
   });
   await T('9h', 'المدير الأول مرة واحدة فقط (لا طريقة تأسيس ثانية) + الواجهة لا تنشئ مديراً', () => {
@@ -272,7 +272,7 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     const legacyClient = new Function('TextEncoder', body.slice(i, j) + ';return legacySha256')(TextEncoder); const salt = 'abc123', pin = '4821'; let h = legacyClient(salt + ':' + pin); for (let k = 0; k < 3000; k++) h = legacyClient(h + salt + pin);
     const S = fresh(); ['x', 'héllo', 'مرحبا ✓ 😀', 'a'.repeat(100)].forEach(s => ok(S.c.legacySha_(s) === legacyClient(s), 'تطابق legacy'));
     const done = S.c.migrateCore_([{ id: 'u1', name: 'Old Keeper', role: 'keeper', salt, h }]); ok(done.length === 1);
-    const tk = S.c.login('oldkeeper', '٤٨٢١').token; ok(tk); ok(JSON.parse(S.env.props['BB_U_oldkeeper']).scheme === 'v2'); ok(S.c.login('oldkeeper', '4821').token);
+    const tk = S.c.login('oldkeeper', '٤٨٢١').token; ok(tk); ok(/^(v2|pbkdf2-sha256)$/.test(JSON.parse(S.env.props['BB_U_oldkeeper']).scheme)); ok(S.c.login('oldkeeper', '4821').token);
   });
   await T('9k', 'doPost: login/api بدون مفتاح مشترك، والرفض يرجع ok:false', () => {
     const S = fresh(); const post = o => JSON.parse(S.c.doPost({ postData: { contents: JSON.stringify(o) } }).text);

@@ -11,7 +11,7 @@ class Sheet {
   insertRowsAfter(a, n) { this.guard(); this.maxR += n; } insertColumnsAfter(a, n) { this.guard(); this.maxC += n; }
   getLastRow() { this.refresh(); for (let i = this.g.length - 1; i >= 0; i--) if ((this.g[i] || []).some(x => x !== '' && x !== undefined && x !== null)) return i + 1; return 0; }
   refresh() { if (this.hook) this.hook(); }
-  guard() { if (!this.env.lockHeld && !this.env.allowUnlockedWrites) throw new Error('WRITE_WITHOUT_LOCK on ' + this.name); if (this.readonly) throw new Error('WRITE_TO_FORMULA_SHEET ' + this.name); this.env.writes++; if (this.env.failAfter !== null && this.env.writes > this.env.failAfter) { this.env.failAfter = null; throw new Error('INJECTED_FAILURE'); } }
+  guard() { if (!this.env.lockHeld && !(this.name === 'App_Audit' && this.env.scriptLockHeld) && !this.env.allowUnlockedWrites) throw new Error('WRITE_WITHOUT_LOCK on ' + this.name); if (this.readonly) throw new Error('WRITE_TO_FORMULA_SHEET ' + this.name); this.env.writes++; if (this.env.failAfter !== null && this.env.writes > this.env.failAfter) { this.env.failAfter = null; throw new Error('INJECTED_FAILURE'); } }
   cell(r, c) { return (this.g[r - 1] || [])[c - 1]; }
   put(r, c, v) { if (!this.g[r - 1]) this.g[r - 1] = []; this.g[r - 1][c - 1] = v; if (c > this.maxC) this.maxC = c; if (r > this.maxR) this.maxR = r; }
   getRange(r, c, h = 1, w = 1) {
@@ -64,19 +64,22 @@ function load(env, codePath) {
       flush() {},
       getUi: () => ({ ButtonSet: { OK_CANCEL: 1 }, Button: { OK: 'OK' }, prompt: () => { const a = E.uiAnswers.shift(); return { getSelectedButton: () => a === null ? 'CANCEL' : 'OK', getResponseText: () => a }; }, alert() {}, createMenu: () => ({ addItem() { return this; }, addToUi() {} }) })
     },
-    LockService: { getDocumentLock: () => lockObj },
+    LockService: { getDocumentLock: () => lockObj, getScriptLock: () => ({ waitLock() { if (E.scriptLockHeld) throw new Error('SCRIPT_LOCK_NOT_REENTRANT'); E.scriptLockHeld = true; }, releaseLock() { E.scriptLockHeld = false; } }) },
     CacheService: { getScriptCache: () => cacheOf(E.cache) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => k in E.props ? E.props[k] : null, setProperty: (k, v) => { E.props[k] = String(v); }, deleteProperty: k => { delete E.props[k]; } }) },
     Session: { getActiveUser: () => ({ getEmail: () => E.emails.active }), getEffectiveUser: () => ({ getEmail: () => E.emails.effective }), getScriptTimeZone: () => 'Africa/Cairo' },
     Utilities: {
       getUuid: () => crypto.randomUUID(), formatDate: fmt, parseDate: (s) => new Date(s + 'T00:00:00Z'),
       DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
+      Utilities_hmacCalls: 0,
+      MacAlgorithm: { HMAC_SHA_256: 'hmac256' },
+      computeHmacSignature: (alg, v, k) => { E.hmacCalls = (E.hmacCalls || 0) + 1; const tb = a => Buffer.from(a.map(x => (x + 256) % 256)); return Array.from(crypto.createHmac('sha256', tb(k)).update(tb(v)).digest()).map(b => b > 127 ? b - 256 : b); },
       computeDigest: (alg, s) => Array.from(crypto.createHash('sha256').update(s, 'utf8').digest()).map(b => b > 127 ? b - 256 : b)
     },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ text: s, setMimeType() { return this; } }) },
     HtmlService: { createHtmlOutputFromFile: () => ({ setTitle() { return this; }, addMetaTag() { return this; } }) }
   };
-  ctx.globalThis = ctx;
+  ctx.globalThis = ctx; if (process.env.BB_TEST_MODE) ctx.BB_TEST_MODE_ = true;
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(codePath, 'utf8'), ctx, { filename: codePath });
   return ctx;
