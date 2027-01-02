@@ -60,13 +60,13 @@ function load(env, codePath) {
   const ctx = {
     console, Date: FDate, JSON, Math, Number, String, Array, Object, RegExp, Error, isFinite, parseInt, parseFloat, encodeURIComponent, unescape,
     SpreadsheetApp: {
-      getActiveSpreadsheet: () => ({ getSheetByName: n => E.sheets[n] || null, insertSheet: n => { if (E.sheets[n]) throw new Error('exists ' + n); if (!E.lockHeld && !E.allowUnlockedWrites) throw new Error('INSERT_WITHOUT_LOCK'); return E.insertSheet(n); }, getSpreadsheetTimeZone: () => 'Africa/Cairo', getSheets: () => Object.values(E.sheets) }),
+      getActiveSpreadsheet: () => ({ getName: () => E.ssName || 'TEST', getSheetByName: n => E.sheets[n] || null, insertSheet: n => { if (E.sheets[n]) throw new Error('exists ' + n); if (!E.lockHeld && !E.allowUnlockedWrites) throw new Error('INSERT_WITHOUT_LOCK'); return E.insertSheet(n); }, getSpreadsheetTimeZone: () => 'Africa/Cairo', getSheets: () => Object.values(E.sheets) }),
       flush() {},
       getUi: () => ({ ButtonSet: { OK_CANCEL: 1 }, Button: { OK: 'OK' }, prompt: () => { const a = E.uiAnswers.shift(); return { getSelectedButton: () => a === null ? 'CANCEL' : 'OK', getResponseText: () => a }; }, alert() {}, createMenu: () => ({ addItem() { return this; }, addToUi() {} }) })
     },
     LockService: { getDocumentLock: () => lockObj, getScriptLock: () => ({ waitLock() { if (E.scriptLockHeld) throw new Error('SCRIPT_LOCK_NOT_REENTRANT'); E.scriptLockHeld = true; }, releaseLock() { E.scriptLockHeld = false; } }) },
     CacheService: { getScriptCache: () => cacheOf(E.cache) },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => k in E.props ? E.props[k] : null, setProperty: (k, v) => { E.props[k] = String(v); }, deleteProperty: k => { delete E.props[k]; } }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => k in E.props ? E.props[k] : null, setProperty: (k, v) => { E.props[k] = String(v); }, deleteProperty: k => { delete E.props[k]; }, getProperties: () => Object.assign({}, E.props) }) },
     Session: { getActiveUser: () => ({ getEmail: () => E.emails.active }), getEffectiveUser: () => ({ getEmail: () => E.emails.effective }), getScriptTimeZone: () => 'Africa/Cairo' },
     Utilities: {
       getUuid: () => crypto.randomUUID(), formatDate: fmt, parseDate: (s) => new Date(s + 'T00:00:00Z'),
@@ -76,6 +76,7 @@ function load(env, codePath) {
       computeHmacSignature: (alg, v, k) => { E.hmacCalls = (E.hmacCalls || 0) + 1; const tb = a => Buffer.from(a.map(x => (x + 256) % 256)); return Array.from(crypto.createHmac('sha256', tb(k)).update(tb(v)).digest()).map(b => b > 127 ? b - 256 : b); },
       computeDigest: (alg, s) => Array.from(crypto.createHash('sha256').update(s, 'utf8').digest()).map(b => b > 127 ? b - 256 : b)
     },
+    Logger: { log(m) { if (E.logSink) E.logSink(m); } },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ text: s, setMimeType() { return this; } }) },
     HtmlService: { createHtmlOutputFromFile: () => ({ setTitle() { return this; }, addMetaTag() { return this; } }) }
   };

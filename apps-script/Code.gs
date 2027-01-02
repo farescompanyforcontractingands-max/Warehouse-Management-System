@@ -682,12 +682,16 @@ function checkCount_(e) {
 
 // ===== الحركات =====
 var NEED_REF_ = { 'Issue': 1, 'Transfer Out': 1, 'Transfer In': 1 };
-var NEED_SIGN_ = { 'Issue': 1, 'Transfer Out': 1 };
+// سياسة التوقيعات المعتمدة: توقيع المخزن + توقيع الكهرباء مطلوبين في هذه الأنواع فقط (Release from Inspection مش منهم)
+var NEED_SIGN_ = { 'Issue': 1, 'Transfer Out': 1, 'Return for Inspection': 1 };
+// أنواع الحركات المعتمدة فقط (نفس جدول Settings!F5:G18). أي نوع تاني مرفوض، ومفيش نوع اسمه Inspection.
+var KNOWN_TYPES_ = { 'Receipt': 1, 'Issue': 1, 'Transfer Out': 1, 'Transfer In': 1, 'Return to Stock': 1, 'Damaged Return': 1, 'Return for Inspection': 1,
+  'Return for Repair': 1, 'Release from Inspection': 1, 'Return from Repair': 1, 'Damaged Disposal': 1, 'Shipment Receipt': 1, 'Stock Adjustment (+)': 1, 'Stock Adjustment (-)': 1 };
 function validateTx_(t, items) {
   if (!t || typeof t !== 'object') throw new Error('بيانات الحركة غير صالحة');
   if (!ID_RE_.test(str_(t.id))) throw new Error('رقم الحركة غير صالح');
   if (!(num_(t.qty) > 0) || num_(t.qty) > 1000000) throw new Error('الكمية لازم تكون أكبر من صفر');
-  if (!/^[A-Za-z][A-Za-z ()+\-\/]*$/.test(String(t.type)) || String(t.type).length > 40) throw new Error('نوع الحركة غير صحيح');
+  if (!KNOWN_TYPES_[String(t.type)]) throw new Error('نوع الحركة غير صحيح');
   if (['ABESO', 'AESO'].indexOf(t.wh) < 0 && !/^Damaged|^Return for|^Damaged Disposal/.test(String(t.type))) throw new Error('المخزن غير صحيح');
   if (t.wh && ['ABESO', 'AESO'].indexOf(t.wh) < 0) throw new Error('المخزن غير صحيح');
   if (!items[id_(t.item)]) throw new Error('رقم صنف غير معروف: ' + str_(t.item).slice(0, 20));
@@ -1254,5 +1258,3 @@ function doPost(e) {
     return out({ ok: false, error: String(err && err.message || err) });
   }
 }
-
-// ===== الواجهة (Index.html) مدمجة هنا – لا تعدّلي هذا الجزء =====

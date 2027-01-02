@@ -312,6 +312,54 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     const src = fs.readFileSync(CODE, 'utf8'); const m = src.match(/\) \? 1500 : (\d+);/) || src.match(/PIN_ITER_ = (\d+)/); ok(m && +m[1] <= 20000 && +m[1] >= 1500, m && m[0]);
   });
 
+  await T('11d', 'كل مستخدم يحتفظ بعدد دوراته (iter) والتحقق يستخدمه، حتى لو الافتراضي اتغيّر', () => {
+    const S = fresh(); const salt = 'ab'.repeat(16);
+    S.c.putUser_({ uid: 'itertest', name: 'Iter', role: 'viewer', recvName: '', active: true, authVersion: 1, scheme: 'pbkdf2-sha256', salt, iter: 777, h: S.c.pbkdf2Sha256_('246810', salt, 777) });
+    ok(S.c.login('itertest', '246810').token); ok(JSON.parse(S.env.props.BB_U_itertest).iter === 777, 'اتغيّر iter');
+    S.fails(() => S.c.login('itertest', '246811'), /غلط/);
+  });
+
+  // ---------- 12: سياسة التوقيعات (Issue / Transfer Out / Return for Inspection فقط) ----------
+  const sigOf = (S, id) => { const r = byId(S, id); return { w: /^Yes/.test(r[6]), e: /^Yes/.test(r[7]) }; };
+  const savePending = (S, type) => {
+    if (type === 'Transfer Out') { const { out, inn } = leg(S, { recv: 'Ahmed Elec' }); S.call(S.tok.keep, 'saveTx', [out, inn]); return { t: out, partner: inn }; }
+    const o = { type, qty: 1, recv: 'Ahmed Elec' }; if (type === 'Return for Inspection') o.ref = ''; const t = S.tx(o); S.call(S.tok.keep, 'saveTx', [t]); return { t };
+  };
+  for (const type of ['Issue', 'Transfer Out', 'Return for Inspection']) {
+    await T('12-' + type, type + ': يُحفظ معلّقًا بتوقيعين "No" مهما أرسلت الواجهة، والتوقيعان منفصلان وكلاهما مطلوب', () => {
+      const S = fresh();
+      const t0 = S.tx({ type: type === 'Transfer Out' ? 'Issue' : type, wsig: 'Yes - نعم', esig: 'Yes - نعم' }); // محاولة تمرير توقيعات من الواجهة
+      if (type !== 'Transfer Out') { S.call(S.tok.keep, 'saveTx', [t0]); const s0 = sigOf(S, t0.id); ok(!s0.w && !s0.e, 'اتحفظ موقّع تلقائي'); }
+      const S2 = fresh(); const { t } = savePending(S2, type); let s = sigOf(S2, t.id); ok(!s.w && !s.e, 'مش معلّقة');
+      S2.call(S2.tok.keep, 'signWarehouse', [t.id]); s = sigOf(S2, t.id); ok(s.w && !s.e, 'توقيع المخزن وحده لازم يسيب الكهرباء معلّقة');
+      S2.fails(() => S2.call(S2.tok.keep, 'signElectrical', [t.id]), /FORBIDDEN/);
+      S2.call(S2.tok.elec, 'signElectrical', [t.id]); s = sigOf(S2, t.id); ok(s.w && s.e, 'مكتملة');
+    });
+  }
+  await T('12-order', 'توقيع الكهرباء أولًا ثم المخزن يعمل برضه، ولا يتوقّع أحد الطرفين عن الآخر (Return for Inspection)', () => {
+    const S = fresh(); const { t } = savePending(S, 'Return for Inspection'); S.call(S.tok.elec, 'signElectrical', [t.id]); let s = sigOf(S, t.id); ok(!s.w && s.e);
+    S.call(S.tok.keep, 'signWarehouse', [t.id]); s = sigOf(S, t.id); ok(s.w && s.e);
+  });
+  await T('12-lock', 'Return for Inspection: بعد أي توقيع لا يُعدّل التاريخ/المرجع/المستلم/الملاحظات/السيريال/الموقع، والتعديل قبل التوقيع مسموح', () => {
+    const S = fresh(); const { t } = savePending(S, 'Return for Inspection'); S.call(S.tok.keep, 'updateTx', [t.id], { notes: 'قبل التوقيع' });
+    S.call(S.tok.keep, 'signWarehouse', [t.id]);
+    ['notes', 'serial', 'loc', 'ref', 'recv', 'hand', 'date'].forEach(f => S.fails(() => S.call(S.tok.keep, 'updateTx', [t.id], { [f]: f === 'date' ? '2026-12-21' : 'x9' }), /موقّعة/));
+  });
+  await T('12-release', 'Release from Inspection لا يحتاج توقيعين: يُحفظ مكتمل، وأي محاولة توقيع ترفض', () => {
+    const S = fresh(); S.call(S.tok.keep, 'saveTx', [S.tx({ type: 'Return for Inspection', qty: 2, ref: '', recv: 'Ahmed Elec' })]);
+    const rel = S.tx({ type: 'Release from Inspection', qty: 1, ref: '', recv: 'Ahmed Elec' }); S.call(S.tok.keep, 'saveTx', [rel]); const s = sigOf(S, rel.id); ok(s.w && s.e);
+    S.fails(() => S.call(S.tok.keep, 'signWarehouse', [rel.id]), /مش محتاجة توقيع/); S.fails(() => S.call(S.tok.elec, 'signElectrical', [rel.id]), /مش محتاجة توقيع/);
+    S.call(S.tok.keep, 'updateTx', [rel.id], { notes: 'مسموح: لا توقيع مطلوب' });
+  });
+  await T('12-types', 'النوع "Inspection" غير موجود ويُرفض، وأنواع بدون توقيع (Receipt/Return to Stock/Damaged Return) تُحفظ مكتملة', () => {
+    const S = fresh(); S.fails(() => S.call(S.tok.keep, 'saveTx', [S.tx({ type: 'Inspection', ref: '' })]), null);
+    ['Receipt', 'Return to Stock', 'Damaged Return', 'Return for Repair'].forEach(ty => { const x = S.tx({ type: ty, qty: 1, ref: '' }); S.call(S.tok.keep, 'saveTx', [x]); const s = sigOf(S, x.id); ok(s.w && s.e, ty); });
+  });
+  await T('12-stock', 'Return for Inspection لا يغيّر المتاح حتى قبل اكتمال التوقيعين (يدخل حاوية الفحص فقط)', () => {
+    const S = fresh(); const { t } = savePending(S, 'Return for Inspection'); ok(S.avail('00001', 'ABESO') === 10 && S.bucket('00001', 'ABESO', 'insp') === 1);
+    S.call(S.tok.admin, 'saveTx', [S.tx({ type: 'Return for Inspection', qty: 1, ref: '', recv: 'Ahmed Elec' })]).catch?.(() => 0);
+  });
+
   // ---------- وإجمالي ----------
   await T('X1', 'سجل التدقيق: كل عملية كتابة تركت سطراً (إنشاء/توقيع/إلغاء/مستخدمين)', () => {
     const S = fresh(); const t = issue(S); S.call(S.tok.keep, 'signWarehouse', [t.id]); S.call(S.tok.admin, 'voidTx', t.id, 'اختبار التدقيق'); const fns = new Set(S.audit().map(r => r[1]));
