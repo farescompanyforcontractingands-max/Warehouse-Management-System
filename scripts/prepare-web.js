@@ -10,7 +10,7 @@ if (!html.includes('name="app-version" content="v15')) throw new Error('Refusing
 if (!html.includes("const needSign=t=>t.type==='Issue'||t.type==='Transfer Out'||t.type==='Return for Inspection'")) throw new Error('v15 signature policy missing from PWA build.');
 if (html.includes("function signTx(") || html.includes("data-act=\"deleteTx\"")) throw new Error('Legacy insecure v14 transaction actions found in PWA build.');
 
-const required = ['index.html', 'manifest.json', 'sw.js', 'icons/icon-192.png', 'icons/icon-512.png'];
+const required = ['index.html', 'manifest.json', 'sw.js', 'icons/icon-192.png', 'icons/icon-512.png', 'vendor/jsQR.js', 'vendor/qrcode.js'];
 
 for (const file of required) {
   if (!fs.existsSync(path.join(src, file))) {
