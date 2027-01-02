@@ -1,0 +1,24 @@
+name: Warehouse Pro checks
+
+on:
+  push:
+    branches:
+      - warehouse-pro-hardening
+  pull_request:
+    branches:
+      - warehouse-pro-hardening
+
+jobs:
+  server-and-web:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run server regression tests
+        run: node tests/server/run.js
+      - name: Verify web build
+        run: node scripts/verify-web.mjs web/index.html
