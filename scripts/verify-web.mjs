@@ -50,8 +50,16 @@ for (const type of ["Issue", "Transfer Out", "Return for Inspection"]) {
   assert.ok(policy[1].includes("'" + type + "'"), 'signature required for ' + type);
 }
 assert.ok(!policy[1].includes('Release from Inspection'), 'Release from Inspection must not require signatures');
+const sourceCode = fs.readFileSync('apps-script/Code.gs', 'utf8');
 const single = fs.readFileSync('apps-script/Code_single.gs', 'utf8');
-const embeddedBlock = single.match(/var PAGE_B64_\s*=\s*\[([\s\S]*?)\];/);
+const sourceBackend = sourceCode
+  .replace(/function doGet\(\) \{[\s\S]*?\n\}\n/, '')
+  .split('\\n').filter(line => !line.includes('@split-only')).join('\\n').trim();
+const singleStart = single.indexOf('// مخازن بنبان v15');
+const singleEnd = single.indexOf('// ===== الواجهة', singleStart);
+assert.ok(singleStart >= 0 && singleEnd > singleStart, 'Code_single.gs backend boundary is missing');
+assert.equal(single.slice(singleStart, singleEnd).trim(), sourceBackend, 'Code_single.gs backend differs from apps-script/Code.gs');
+const embeddedBlock = single.match(/var PAGE_B64_\\s*=\\s*\\[([\\s\\S]*?)\\];/);
 assert.ok(embeddedBlock, 'Code_single.gs embedded page is missing');
 const embeddedBase64 = [...embeddedBlock[1].matchAll(/'([A-Za-z0-9+/=]+)'/g)].map(x => x[1]).join('');
 assert.ok(embeddedBase64.length > 0, 'Code_single.gs embedded page is empty');
@@ -61,4 +69,4 @@ assert.equal(Buffer.from(embeddedBase64, 'base64').toString('utf8'), appPage, 'C
 const dir = file.replace(/index\.html$/, '');
 for (const f of ['manifest.json', 'sw.js', 'icons/icon-192.png', 'icons/icon-512.png']) assert.ok(fs.existsSync(dir + f), 'missing ' + f);
 JSON.parse(fs.readFileSync(dir + 'manifest.json', 'utf8'));
-console.log(`verify-web OK: ${n} PWA scripts + ${appScripts} v15 scripts compile; no secrets; PIN compatibility; v15 signature policy and Code_single embed match; PWA files present`);
+console.log(`verify-web OK: ${n} PWA scripts + ${appScripts} v15 scripts compile; no secrets; PIN compatibility; v15 backend + page parity; signature policy; PWA files present`);
