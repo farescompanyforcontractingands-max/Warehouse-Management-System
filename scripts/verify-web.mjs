@@ -25,6 +25,7 @@ const b = JSON.parse(base[1]);
 assert.equal(b.items.length, 0, 'web build must ship with empty items');
 assert.equal(b.tx.length, 0, 'web build must ship with empty transactions');
 assert.ok(html.includes('function callNative(payload)'), 'server-auth bridge missing');
+assert.ok(html.includes('src="vendor/jsQR.js"') && html.includes('src="vendor/qrcode.js"'), 'PWA QR libraries must be local assets');
 assert.ok(html.includes('async function post(payload)'), 'POST fallback missing');
 assert.ok(!html.includes('function legacySha256('), 'PIN hashing must remain server-side in v15');
 
@@ -112,7 +113,7 @@ assert.ok(embeddedBase64.length > 0, 'Code_single.gs embedded page is empty');
 assert.equal(Buffer.from(embeddedBase64, 'base64').toString('utf8'), appPage, 'Code_single.gs page differs from web-src/app-page.html');
 
 const dir = file.replace(/index\.html$/, '');
-for (const f of ['manifest.json', 'sw.js', 'icons/icon-192.png', 'icons/icon-512.png']) {
+for (const f of ['manifest.json', 'sw.js', 'icons/icon-192.png', 'icons/icon-512.png', 'vendor/jsQR.js', 'vendor/qrcode.js']) {
   assert.ok(fs.existsSync(dir + f), 'missing ' + f);
 }
 JSON.parse(fs.readFileSync(dir + 'manifest.json', 'utf8'));
