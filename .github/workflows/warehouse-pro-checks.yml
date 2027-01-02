@@ -20,5 +20,7 @@ jobs:
           node-version: 20
       - name: Run server regression tests
         run: node tests/server/run.js
+      - name: Build v15 PWA from Apps Script page source
+        run: npm run web:build
       - name: Verify web build
         run: node scripts/verify-web.mjs web/index.html
