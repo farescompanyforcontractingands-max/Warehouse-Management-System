@@ -508,13 +508,14 @@ function getData_(ctx) {
   });
   var tx = [];
   var appSheet = sh_(APP), appMetaWidth = Math.max(1, Math.min(11, appSheet.getMaxColumns() - ID_COL + 1));
-  var appIds = appSheet.getRange(APP_FIRST, ID_COL, ROWS, appMetaWidth).getValues();
+  var appMetaRows = Math.max(1, Math.min(ROWS, appSheet.getMaxRows() - APP_FIRST + 1));
+  var appIds = appSheet.getRange(APP_FIRST, ID_COL, appMetaRows, appMetaWidth).getValues();
   rows_(TX, TX_FIRST, 15).forEach(function (r, k) {
     if (r[0] === '' && r[2] === '') return;
     var t = {};
     F.forEach(function (f, i) { t[f] = str_(r[i]); });
     t.item = id_(r[2]); t.qty = num_(r[4]);
-    var appId = k < ROWS ? str_(appIds[k][0]) : '';
+    var appId = k < appIds.length ? str_(appIds[k][0]) : '';
     t.id = appId || 'row' + (TX_FIRST + k);
     t.sheet = !appId;
     t.at = k;
