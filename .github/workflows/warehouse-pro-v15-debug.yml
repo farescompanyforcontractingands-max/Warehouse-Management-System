@@ -1,0 +1,74 @@
+name: Warehouse Pro v15 Android debug build
+
+on:
+  push:
+    branches:
+      - warehouse-pro-hardening
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and build installable v15 debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install app dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run server regression tests
+        run: node tests/server/run.js
+      - name: Build v15 PWA and prepare Capacitor web assets
+        run: npm run android:prepare
+      - name: Verify v15 PWA
+        run: node scripts/verify-web.mjs web/index.html
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android platform and build tools
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - name: Generate Android project
+        run: npx cap add android
+      - name: Add camera permission
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.INTERNET' "$M" || { echo 'INTERNET permission missing'; exit 1; }
+          grep -q 'android.permission.CAMERA' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />#' "$M"
+          grep -q 'android.permission.CAMERA' "$M" || { echo 'CAMERA permission was not added'; exit 1; }
+      - name: Generate Warehouse Pro Android launcher icons
+        run: |
+          python -m pip install --quiet pillow
+          python -m py_compile scripts/generate-android-icons.py
+          python scripts/generate-android-icons.py
+      - name: Sync Android project
+        run: npx cap sync android
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+      - name: Verify APK and create checksum
+        run: |
+          test -s android/app/build/outputs/apk/debug/app-debug.apk
+          sha256sum android/app/build/outputs/apk/debug/app-debug.apk > android/app/build/outputs/apk/debug/SHA256SUMS.txt
+      - name: Upload Warehouse Pro v15 debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Warehouse-Pro-v15-Android-APK
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/debug/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
