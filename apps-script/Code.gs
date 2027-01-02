@@ -25,11 +25,14 @@ function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
 function sh_(name) {
   var s = ss_().getSheetByName(name);
   if (!s) throw new Error('التاب غير موجود: ' + name);
-  if (name === APP) {
-    if (s.getMaxRows() < ROWS + APP_FIRST - 1) s.insertRowsAfter(s.getMaxRows(), ROWS + APP_FIRST - 1 - s.getMaxRows());
-    if (s.getMaxColumns() < LAST_COL) s.insertColumnsAfter(s.getMaxColumns(), LAST_COL - s.getMaxColumns());
-  }
+  // القراءة لا تغيّر بنية الشيت. توسعة App_Transactions تتم فقط داخل locked_.
   return s;
+}
+function ensureAppCapacity_() {
+  var s = ss_().getSheetByName(APP);
+  if (!s) throw new Error('التاب غير موجود: ' + APP);
+  if (s.getMaxRows() < ROWS + APP_FIRST - 1) s.insertRowsAfter(s.getMaxRows(), ROWS + APP_FIRST - 1 - s.getMaxRows());
+  if (s.getMaxColumns() < LAST_COL) s.insertColumnsAfter(s.getMaxColumns(), LAST_COL - s.getMaxColumns());
 }
 function rows_(name, first, cols) {
   var s = sh_(name), last = s.getLastRow();
@@ -566,7 +569,11 @@ function locked_(fn) {
   var lock = LockService.getDocumentLock();
   lock.waitLock(20000);
   LOCK_DEPTH_ = 1;
-  try { var r = fn(); SpreadsheetApp.flush(); return r; } finally { LOCK_DEPTH_ = 0; lock.releaseLock(); }
+  try {
+    // أي توسيع لبنية App_Transactions يجب أن يحدث تحت DocumentLock.
+    ensureAppCapacity_();
+    var r = fn(); SpreadsheetApp.flush(); return r;
+  } finally { LOCK_DEPTH_ = 0; lock.releaseLock(); }
 }
 function txRow_(s, id) {
   var ids = s.getRange(APP_FIRST, ID_COL, ROWS, 1).getValues();
