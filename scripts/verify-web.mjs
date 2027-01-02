@@ -54,12 +54,12 @@ const sourceCode = fs.readFileSync('apps-script/Code.gs', 'utf8');
 const single = fs.readFileSync('apps-script/Code_single.gs', 'utf8');
 const sourceBackend = sourceCode
   .replace(/function doGet\(\) \{[\s\S]*?\n\}\n/, '')
-  .split('\\n').filter(line => !line.includes('@split-only')).join('\\n').trim();
+  .split('\n').filter(line => !line.includes('@split-only')).join('\n').trim();
 const singleStart = single.indexOf('// مخازن بنبان v15');
 const singleEnd = single.indexOf('// ===== الواجهة', singleStart);
 assert.ok(singleStart >= 0 && singleEnd > singleStart, 'Code_single.gs backend boundary is missing');
 assert.equal(single.slice(singleStart, singleEnd).trim(), sourceBackend, 'Code_single.gs backend differs from apps-script/Code.gs');
-const embeddedBlock = single.match(/var PAGE_B64_\\s*=\\s*\\[([\\s\\S]*?)\\];/);
+const embeddedBlock = single.match(/var PAGE_B64_\s*=\s*\[([\s\S]*?)\];/);
 assert.ok(embeddedBlock, 'Code_single.gs embedded page is missing');
 const embeddedBase64 = [...embeddedBlock[1].matchAll(/'([A-Za-z0-9+/=]+)'/g)].map(x => x[1]).join('');
 assert.ok(embeddedBase64.length > 0, 'Code_single.gs embedded page is empty');
