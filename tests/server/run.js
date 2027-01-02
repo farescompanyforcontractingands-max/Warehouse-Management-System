@@ -57,10 +57,13 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
     const S = fresh(); const { out, inn } = leg(S); S.call(S.tok.keep, 'saveTx', [out, inn]);
     ok(S.avail('00001', 'ABESO') === 6 && S.avail('00001', 'AESO') === 9 && S.rows().length === 2);
   });
-  await T('2b', 'فشل أثناء كتابة الساق الثانية ⇒ لا ساق أولى (تراجع كامل)', () => {
-    const S = fresh(); const { out, inn } = leg(S); S.env.writes = 0; S.env.failAfter = 6;
-    S.fails(() => S.call(S.tok.keep, 'saveTx', [out, inn]), null);
-    ok(S.rows().length === 0, 'متبقي صفوف: ' + S.rows().length); ok(S.avail('00001', 'ABESO') === 10 && S.avail('00001', 'AESO') === 5);
+  await T('2b', 'فشل في أي خطوة كتابة للتحويل: صفين أو صفر (مش ساق واحدة) والإعادة بنفس الـ id تنجح', () => {
+    for (let k = 0; k <= 14; k++) {
+      const S = fresh(); const { out, inn } = leg(S); S.env.writes = 0; S.env.failAfter = k;
+      try { S.call(S.tok.keep, 'saveTx', [out, inn]); } catch (e) {}
+      S.env.failAfter = null; const n = S.rows().length; ok(n === 0 || n === 2, 'failAfter=' + k + ' صفوف=' + n);
+      S.call(S.tok.keep, 'saveTx', [out, inn]); ok(S.rows().length === 2 && S.avail('00001', 'ABESO') === 6, 'الإعادة فشلت عند ' + k);
+    }
   });
   await T('2c', 'ساق واحدة / ساقان غير متطابقتين / نفس المخزن ترفض', () => {
     const S = fresh(); const { out, inn } = leg(S);
@@ -112,7 +115,7 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
   });
   await T('3h', 'تعديل التاريخ/المستلم بعد التوقيع ممنوع', () => {
     const S = fresh(); const t = issue(S); S.call(S.tok.keep, 'signWarehouse', [t.id]);
-    S.fails(() => S.call(S.tok.keep, 'updateTx', [t.id], { recv: 'Someone Else' }), /موقّعة/); if (process.env.BB_CODE) S.fails(() => S.call(S.tok.keep, 'updateTx', [t.id], { notes: 'ok' }), /موقّعة/); else S.call(S.tok.keep, 'updateTx', [t.id], { notes: 'ok' });
+    S.fails(() => S.call(S.tok.keep, 'updateTx', [t.id], { recv: 'Someone Else' }), /موقّعة/); S.fails(() => S.call(S.tok.keep, 'updateTx', [t.id], { notes: 'ok' }), /موقّعة/);
   });
   // ---------- 4: لا حذف بلا تدقيق ----------
   await T('4a', 'لا يوجد حذف مباشر للحركات (deleteTx غير موجودة)', () => {
@@ -240,10 +243,10 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
   });
   await T('9c', 'السطح العام للخادم = قائمة بيضاء فقط (لا دوال مكشوفة لـ google.script.run)', () => {
     const S = fresh(); const pub = Object.keys(S.c).filter(k => typeof S.c[k] === 'function' && !k.endsWith('_') && !/^(Date|Number|String|Array|Object|RegExp|Error|isFinite|parseInt|parseFloat|encodeURIComponent|unescape)$/.test(k)).sort();
-    assert.deepStrictEqual(pub, ['api', 'bootstrap', 'doGet', 'doPost', 'login', 'migrateLegacyUsers', 'onOpen', 'resetAdminPin', 'setupAdmin'], pub.join());
+    assert.deepStrictEqual(pub, ['api', 'benchmarkPinHash', 'bootstrap', 'doGet', 'doPost', 'login', 'migrateLegacyUsers', 'onOpen', 'resetAdminPin', 'setupAdmin'], pub.join());
   });
   await T('9d', 'دوال المحرر (setupAdmin/reset/migrate) مرفوضة لو نُفِّذت من زائر الويب', () => {
-    const S = fresh(); S.env.emails.active = ''; ['setupAdmin', 'resetAdminPin', 'migrateLegacyUsers'].forEach(f => S.fails(() => S.c[f](), /للمحرر/)); S.env.emails.active = 'visitor@x.test'; S.fails(() => S.c.migrateLegacyUsers(), /للمحرر/);
+    const S = fresh(); S.env.emails.active = ''; ['setupAdmin', 'resetAdminPin', 'migrateLegacyUsers', 'benchmarkPinHash'].forEach(f => S.fails(() => S.c[f](), /للمحرر/)); S.env.emails.active = 'visitor@x.test'; S.fails(() => S.c.migrateLegacyUsers(), /للمحرر/);
   });
   await T('9e', 'getData لا يرجّع أي هاش/ملح، ولا مستخدمين، ويحمل هوية المستخدم', () => {
     const S = fresh(); const g = S.call(S.tok.view, 'getData'); const j = JSON.stringify(g); ok(!/"salt"|"h":|scheme|BB_U_/.test(j) && g.brand.users === '' && g.me.uid === 'view1' && g.me.role === 'viewer');
@@ -293,6 +296,22 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
   await T('10d', 'فشل وسط عملية يحرر القفل (لا قفل عالق)', () => {
     const S = fresh(); S.fails(() => S.call(S.tok.keep, 'saveTx', [S.tx({ qty: 99 })]), null); ok(!S.env.lockHeld); S.call(S.tok.keep, 'saveTx', [S.tx({ qty: 1 })]);
   });
+  await T('11a', 'تخمين أسماء مستخدمين عشوائية لا يكتب في Script Properties (منع ملء التخزين) ويتقفل بالكاش', () => {
+    const S = fresh(); const before = Object.keys(S.env.props).length;
+    for (let i = 0; i < 40; i++) S.fails(() => S.c.login('ghost' + i, '000000'), /غلط/);
+    ok(Object.keys(S.env.props).length === before, 'اتكتب ' + (Object.keys(S.env.props).length - before) + ' مفتاح');
+    for (let i = 0; i < 5; i++) try { S.c.login('ghostx', '000000'); } catch (e) {}
+    S.fails(() => S.c.login('ghostx', '000000'), /LOCKED/); S.env.now += 601e3; S.fails(() => S.c.login('ghostx', '000000'), /غلط/);
+    S.fails(() => S.c.login('a', '000000'), /غلط/); S.fails(() => S.c.login('x'.repeat(5000), '000000'), /غلط/); ok(Object.keys(S.env.props).length === before);
+  });
+  await T('11b', 'قفل مستخدم موجود يفضل محفوظ ويتصفّر بعد نجاح الدخول', () => {
+    const S = fresh(); for (let i = 0; i < 4; i++) S.fails(() => S.c.login('keep1', '000000'), /غلط/); ok(S.c.login('keep1', '111111').token);
+    for (let i = 0; i < 4; i++) S.fails(() => S.c.login('keep1', '000000'), /غلط/); ok(S.c.login('keep1', '111111').token, 'العدّاد ماتصفّرش');
+  });
+  await T('11c', 'عدد دورات PBKDF2 الافتراضي للإنتاج لا يزيد عن 20000 (تفادي تجاوز الحد الزمني)', () => {
+    const src = fs.readFileSync(CODE, 'utf8'); const m = src.match(/\) \? 1500 : (\d+);/) || src.match(/PIN_ITER_ = (\d+)/); ok(m && +m[1] <= 20000 && +m[1] >= 1500, m && m[0]);
+  });
+
   // ---------- وإجمالي ----------
   await T('X1', 'سجل التدقيق: كل عملية كتابة تركت سطراً (إنشاء/توقيع/إلغاء/مستخدمين)', () => {
     const S = fresh(); const t = issue(S); S.call(S.tok.keep, 'signWarehouse', [t.id]); S.call(S.tok.admin, 'voidTx', t.id, 'اختبار التدقيق'); const fns = new Set(S.audit().map(r => r[1]));

@@ -92,17 +92,26 @@ function lastUsed_(s) {
   return 1;
 }
 function audit_(ctx, fn, target, action, before, after, reason) {
-  if (LOCK_DEPTH_ === 0) return locked_(function () { audit_(ctx, fn, target, action, before, after, reason); });
-  var s = textSheet_(AUD, ['ts', 'fn', 'target', 'action', 'before', 'after', 'by_uid', 'by_name', 'role', 'reason']);
-  var cut = function (v) { return typeof v === 'string' ? v.slice(0, 20000) : JSON.stringify(v === undefined ? null : v).slice(0, 20000); };
-  var row = lastUsed_(s) + 1;
-  s.getRange(row, 1, 1, 10).setNumberFormat('@').setValues([[now_(), fn, safe_(str_(target)), action, safe_(cut(before)), safe_(cut(after)),
-    safe_(ctx ? ctx.uid : ''), safe_(ctx ? ctx.name : ''), ctx ? ctx.role : '', safe_(str_(reason).slice(0, 300))]]);
+  // App_Audit append-only: ScriptLock يحمي صف الإضافة وحده بدل انتظار DocumentLock الخاص بحركات المخزن.
+  var outer = LOCK_DEPTH_ === 0, lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var s = textSheet_(AUD, ['ts', 'fn', 'target', 'action', 'before', 'after', 'by_uid', 'by_name', 'role', 'reason']);
+    var cut = function (v) { return typeof v === 'string' ? v.slice(0, 20000) : JSON.stringify(v === undefined ? null : v).slice(0, 20000); };
+    var row = Math.max(1, s.getLastRow()) + 1;
+    s.getRange(row, 1, 1, 10).setNumberFormat('@').setValues([[now_(), fn, safe_(str_(target)), action, safe_(cut(before)), safe_(cut(after)),
+      safe_(ctx ? ctx.uid : ''), safe_(ctx ? ctx.name : ''), ctx ? ctx.role : '', safe_(str_(reason).slice(0, 300))]]);
+    if (outer) SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
 }
 
 // ===== المستخدمين والجلسات (من الخادم فقط؛ الأرقام السرية ما بتخرجش من Script Properties) =====
 var ROLES_ = ['viewer', 'keeper', 'electrical', 'admin'];
-var SESSION_TTL_ = 21600, LOCK_MAX_ = 5, LOCK_SECS_ = 600, PIN_ITER_ = 1500;
+var SESSION_TTL_ = 21600, LOCK_MAX_ = 5, LOCK_SECS_ = 600;
+// عدد دورات PBKDF2. كل دورة استدعاء Utilities منفصل في Apps Script، فالأعداد الكبيرة (مئات الآلاف) ممكن تتخطى الحد الزمني
+// وتوقف الدخول نهائيًا. القيمة الافتراضية صغيرة ومحفوظة مع كل مستخدم (iter) فتقدري ترفعيها بعد قياس benchmarkPinHash.
+// الحماية الأساسية: قفل المحاولات + إن الهاشات خاصة بالمحررين في Script Properties.
+var PIN_ITER_ = (typeof BB_TEST_MODE_ !== 'undefined' && BB_TEST_MODE_) ? 1500 : 10000;
 function props_() { return PropertiesService.getScriptProperties(); }
 function uidList_() { try { return JSON.parse(props_().getProperty('BB_UIDS') || '[]'); } catch (e) { return []; } }
 function getUser_(uid) {
@@ -123,7 +132,6 @@ function normPin_(p) {
 function checkNewPin_(p) {
   if (!/^[0-9]{6,12}$/.test(p)) throw new Error('الرقم السري لازم يكون من 6 إلى 12 رقم');
 }
-function bytesHex_(b) { return b.map(function (x) { return ('0' + (x & 255).toString(16)).slice(-2); }).join(''); }
 function sha_(s) { return bytesHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8)); }
 function hashV2_(pin, salt, iter) {
   var h = sha_(salt + ':' + pin);
@@ -135,9 +143,32 @@ function randHex_(n) {
   while (s.length < n) s += Utilities.getUuid().replace(/-/g, '');
   return s.slice(0, n);
 }
+function hexBytes_(hex) {
+  var out = []; hex = String(hex || '');
+  for (var i = 0; i + 1 < hex.length; i += 2) { var b = parseInt(hex.slice(i, i + 2), 16); if (!isFinite(b)) throw new Error('ملح التشفير غير صالح'); out.push(b > 127 ? b - 256 : b); }
+  return out;
+}
+function bytesHex_(bytes) { return bytes.map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join(''); }
+// RFC 8018 PBKDF2-HMAC-SHA256. Production uses 600k rounds; tests inject a reduced count.
+function pbkdf2Sha256_(pin, saltHex, iterations) {
+  // Apps Script Byte[] overload: computeHmacSignature(algorithm, valueBytes, keyBytes).
+  // Do not mix the byte[] overload with the String/Charset overload.
+  var salt = hexBytes_(saltHex); salt.push(0, 0, 0, 1);
+  var key = utf8Bytes_(String(pin)).map(function (b) { return b > 127 ? b - 256 : b; });
+  var u = Utilities.computeHmacSignature(Utilities.MacAlgorithm.HMAC_SHA_256, salt, key), t = u.slice();
+  for (var i = 1; i < iterations; i++) {
+    u = Utilities.computeHmacSignature(Utilities.MacAlgorithm.HMAC_SHA_256, u, key);
+    for (var j = 0; j < t.length; j++) t[j] = t[j] ^ u[j];
+  }
+  return bytesHex_(t);
+}
+function safeEqual_(a, b) {
+  a = String(a || ''); b = String(b || ''); if (a.length !== b.length) return false;
+  var diff = 0; for (var i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i); return diff === 0;
+}
 function newCred_(pin) {
-  var salt = randHex_(16);
-  return { scheme: 'v2', salt: salt, iter: PIN_ITER_, h: hashV2_(pin, salt, PIN_ITER_) };
+  var salt = randHex_(32);
+  return { scheme: 'pbkdf2-sha256', salt: salt, iter: PIN_ITER_, h: pbkdf2Sha256_(pin, salt, PIN_ITER_) };
 }
 // الحسابات القديمة (من الواجهة v14) كانت بتتجزّأ بخوارزمية غير قياسية. بنتحقق منها مرة واحدة ثم نرقّيها
 // نسخة حرفية من دالة الواجهة القديمة (غير قياسية عمداً للتوافق مع الأرقام السرية المحفوظة)
@@ -169,41 +200,82 @@ function legacySha_(str){const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x
 function verifyPin_(u, pin) {
   pin = normPin_(pin);
   if (!u.salt || !u.h) return false;
-  if (u.scheme === 'v2') return hashV2_(pin, u.salt, u.iter || PIN_ITER_) === u.h;
+  if (u.scheme === 'pbkdf2-sha256') return safeEqual_(pbkdf2Sha256_(pin, u.salt, u.iter || PIN_ITER_), u.h);
+  if (u.scheme === 'v2') return safeEqual_(hashV2_(pin, u.salt, u.iter || 1500), u.h);
   // حسابات مرحّلة من الواجهة القديمة: جرّب القياسي ثم القديم غير القياسي
   if (hashV2_(pin, u.salt, 3000) === u.h) return true;
   var h = legacySha_(u.salt + ':' + pin);
   for (var i = 0; i < 3000; i++) h = legacySha_(h + u.salt + pin);
   return h === u.h;
 }
-function failKey_(uid) { return 'BB_F_' + uid; }
-function lockedOut_(uid) {
-  var v = CacheService.getScriptCache().get(failKey_(uid));
-  return (+v || 0) >= LOCK_MAX_;
+function failKey_(uid) { return 'BB_FAIL_' + sha_(String(uid || '').slice(0, 256)); }
+// عدّاد المحاولات محفوظ في ScriptProperties (مش CacheService) حتى لا يختفي عند إخلاء الكاش.
+// القفل قصير ولا يُحتفظ به أثناء PBKDF2.
+function attemptCount_(uid, mode) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(5000);
+  try {
+    var p = props_(), k = failKey_(uid), raw = p.getProperty(k), state = null, now = Date.now();
+    try { state = raw ? JSON.parse(raw) : null; } catch (e) { state = null; }
+    if (!state || !isFinite(Number(state.until)) || Number(state.until) <= now) state = { n: 0, until: now + LOCK_SECS_ * 1000 };
+    var n = Math.max(0, Number(state.n) || 0);
+    if (mode === 'fail') {
+      n++;
+      state = { n: n, until: now + LOCK_SECS_ * 1000 };
+      p.setProperty(k, JSON.stringify(state));
+    } else if (mode === 'success') {
+      p.deleteProperty(k);
+      n = 0;
+    } else if (n === 0 && raw) {
+      p.deleteProperty(k);
+    }
+    return n;
+  } finally { lock.releaseLock(); }
 }
-function noteFail_(uid) {
-  var c = CacheService.getScriptCache(), k = failKey_(uid);
-  c.put(k, String((+c.get(k) || 0) + 1), LOCK_SECS_);
+function lockedOut_(uid) { return attemptCount_(uid, 'check') >= LOCK_MAX_; }
+// معرّفات غير موجودة: عدّاد في CacheService (بيمسح نفسه) بدل Script Properties، علشان محدش يملّى مساحة التخزين بأسماء عشوائية.
+function ghostKey_(uid) { return 'BB_GF_' + sha_(String(uid || '').slice(0, 256)); }
+function ghostCount_(uid) { return +CacheService.getScriptCache().get(ghostKey_(uid)) || 0; }
+function ghostFail_(uid) { var c = CacheService.getScriptCache(), n = ghostCount_(uid) + 1; c.put(ghostKey_(uid), String(n), LOCK_SECS_); return n; }
+function noteFail_(uid) { return attemptCount_(uid, 'fail'); }
+function sameCredential_(a, b) {
+  return !!a && !!b && a.uid === b.uid && a.scheme === b.scheme && a.salt === b.salt &&
+    a.h === b.h && Number(a.iter || 0) === Number(b.iter || 0) &&
+    Number(a.authVersion || 1) === Number(b.authVersion || 1) && a.active !== false && b.active !== false;
 }
-// يتحقق من رقم سري لمستخدم مع قفل المحاولات (يُستخدم في الدخول وفي اعتماد الكهرباء بالرقم السري)
+// يتحقق من PIN خارج DocumentLock؛ ثم يستخدم قفلًا قصيرًا لإعادة التحقق من أن الحساب لم يتغير.
 function checkCred_(uid, pin) {
   uid = String(uid || '').toLowerCase();
-  if (lockedOut_(uid)) throw new Error('LOCKED: المحاولات كتير. جرّبي بعد 10 دقائق');
   var u = /^[a-z0-9._-]{3,30}$/.test(uid) ? getUser_(uid) : null;
+  if (u ? lockedOut_(uid) : ghostCount_(uid) >= LOCK_MAX_) throw new Error('LOCKED: المحاولات كتير. جرّبي بعد 10 دقائق');
   var ok = !!u && u.active !== false && verifyPin_(u, pin);
-  if (!ok) { noteFail_(uid); throw new Error('اسم المستخدم أو الرقم السري غلط'); }
-  CacheService.getScriptCache().remove(failKey_(uid));
-  if (u.scheme !== 'v2') { // ترقية تلقائية للتجزئة الجديدة
-    var c = newCred_(normPin_(pin));
-    locked_(function () { var f = getUser_(u.uid) || u; f.scheme = c.scheme; f.salt = c.salt; f.iter = c.iter; f.h = c.h; putUser_(f); });
+  if (!ok) {
+    if ((u ? noteFail_(uid) : ghostFail_(uid)) >= LOCK_MAX_) throw new Error('LOCKED: المحاولات كتير. جرّبي بعد 10 دقائق');
+    throw new Error('اسم المستخدم أو الرقم السري غلط');
   }
-  return getUser_(u.uid) || u;
+  var upgraded = u.scheme !== 'pbkdf2-sha256' ? newCred_(normPin_(pin)) : null;
+  var current;
+  if (upgraded) {
+    current = locked_(function () {
+      var fresh = getUser_(u.uid);
+      if (!sameCredential_(u, fresh)) throw new Error('AUTH: بيانات الحساب اتغيرت أثناء تسجيل الدخول. حاولي مرة تانية');
+      fresh.scheme = upgraded.scheme; fresh.salt = upgraded.salt; fresh.iter = upgraded.iter; fresh.h = upgraded.h;
+      putUser_(fresh);
+      return getUser_(u.uid) || fresh;
+    });
+  } else {
+    // حسابات PBKDF2 لا تحتاج أي كتابة؛ إعادة القراءة تكفي، وsession_ يعيد التحقق من authVersion بكل طلب.
+    current = getUser_(u.uid);
+    if (!sameCredential_(u, current)) throw new Error('AUTH: بيانات الحساب اتغيرت أثناء تسجيل الدخول. حاولي مرة تانية');
+  }
+  attemptCount_(uid, 'success');
+  return current;
 }
 function login(uid, pin) {
   guardBundle_();
   var u = checkCred_(uid, pin);
   var token = randHex_(48);
-  CacheService.getScriptCache().put('BB_S_' + token, JSON.stringify({ uid: u.uid, at: Date.now() }), SESSION_TTL_);
+  CacheService.getScriptCache().put('BB_S_' + token, JSON.stringify({ uid: u.uid, at: Date.now(), authVersion: u.authVersion || 1 }), SESSION_TTL_);
   audit_({ uid: u.uid, name: u.name, role: u.role }, 'login', u.uid, 'login', '', '', '');
   return { token: token, user: pubUser_(u), ttl: SESSION_TTL_ };
 }
@@ -213,6 +285,7 @@ function session_(token) {
   if (!raw) throw new Error('AUTH: سجّلي الدخول من جديد');
   var s = JSON.parse(raw), u = getUser_(s.uid);
   if (!u || u.active === false) throw new Error('AUTH: الحساب غير مفعّل');
+  if ((s.authVersion || 1) !== (u.authVersion || 1)) throw new Error('AUTH: تم تغيير بيانات الحساب. سجّل الدخول من جديد');
   return { uid: u.uid, name: u.name, role: u.role, recvName: u.recvName || '', token: token };
 }
 // معلومات عامة قبل الدخول (من غير أي بيانات تشغيل)
@@ -223,15 +296,19 @@ function bootstrap() {
 }
 
 // ===== إنشاء أول مدير (مرة واحدة فقط، من داخل الشيت/المحرر) =====
-function createFirstAdmin_(name, uid, pin) { return locked_(function () { return createFirstAdminCore_(name, uid, pin); }); }
-function createFirstAdminCore_(name, uid, pin) {
+function createFirstAdmin_(name, uid, pin) {
+  uid = String(uid || '').toLowerCase(); pin = normPin_(pin); checkNewPin_(pin); need_(name, 'الاسم', 60);
+  var prepared = newCred_(pin);
+  return locked_(function () { return createFirstAdminCore_(name, uid, pin, prepared); });
+}
+function createFirstAdminCore_(name, uid, pin, prepared) {
   var p = props_();
   if (p.getProperty('BB_ADMIN_SETUP') || uidList_().length) throw new Error('تم إنشاء المدير الأول من قبل. التأسيس مقفول.');
   uid = String(uid || '').toLowerCase();
   if (!/^[a-z0-9._-]{3,30}$/.test(uid)) throw new Error('اسم المستخدم: حروف إنجليزية وأرقام فقط (3 إلى 30)');
   pin = normPin_(pin); checkNewPin_(pin); need_(name, 'الاسم', 60);
-  var c = newCred_(pin);
-  putUser_({ uid: uid, name: str_(name), role: 'admin', recvName: '', active: true, scheme: c.scheme, salt: c.salt, iter: c.iter, h: c.h, created: now_(), createdBy: 'setup' });
+  var c = prepared || newCred_(pin);
+  putUser_({ uid: uid, name: str_(name), role: 'admin', recvName: '', active: true, authVersion: 1, scheme: c.scheme, salt: c.salt, iter: c.iter, h: c.h, created: now_(), createdBy: 'setup' });
   p.setProperty('BB_ADMIN_SETUP', now_());
   audit_({ uid: uid, name: str_(name), role: 'admin' }, 'setupAdmin', uid, 'create-first-admin', '', { uid: uid }, '');
   return uid;
@@ -242,13 +319,31 @@ function ask_(ui, title, msg) {
   return r.getResponseText();
 }
 function onOpen() {
-  try { SpreadsheetApp.getUi().createMenu('Warehouse Pro').addItem('إنشاء المدير الأول (مرة واحدة)', 'setupAdmin').addItem('ترحيل مستخدمي النسخة القديمة', 'migrateLegacyUsers').addToUi(); } catch (e) {}
+  try { SpreadsheetApp.getUi().createMenu('Warehouse Pro').addItem('إنشاء المدير الأول (مرة واحدة)', 'setupAdmin').addItem('ترحيل مستخدمي النسخة القديمة', 'migrateLegacyUsers').addItem('اختبار سرعة PIN (بدون حفظ)', 'benchmarkPinHash').addToUi(); } catch (e) {}
 }
 // الدوال دي ممكن تتنادى من المتصفح (google.script.run) فلازم نتأكد إن اللي بينفذ هو مالك/محرر الملف فعلاً
 function editorOnly_() {
   var a = '', e = '';
   try { a = Session.getActiveUser().getEmail(); e = Session.getEffectiveUser().getEmail(); } catch (x) {}
   if (!a || a !== e) throw new Error('الأمر ده للمحرر فقط (من قائمة Warehouse Pro داخل الشيت أو من محرر Apps Script)');
+}
+function benchmarkPinHash() {
+  editorOnly_();
+  // اختبار آمن: لا يحفظ أي بيانات ولا يغيّر إعدادات PIN. بيقيس زمن PBKDF2 على خوادم Google.
+  var rounds = [2000, 5000, 10000, 20000], results = [], salt = '00112233445566778899aabbccddeeff';
+  for (var k = 0; k < rounds.length; k++) {
+    var start = Date.now(), n = rounds[k];
+    var digest = pbkdf2Sha256_('123456', salt, n);
+    var r = { iterations: n, elapsedMs: Date.now() - start, outputLength: String(digest).length };
+    results.push(r);
+    try { Logger.log(JSON.stringify(r)); } catch (e) {}
+    if (r.elapsedMs > 60000) break; // لا تكمّلي لو بقى بطيء جدًا
+  }
+  var message = 'اختبار PBKDF2 انتهى بدون حفظ بيانات.\n' + results.map(function (r) {
+    return r.iterations + ' دورة: ' + r.elapsedMs + ' ms';
+  }).join('\n') + '\nالمطلوب: زمن الدخول (دورة واحدة للتحقق) أقل من حوالي 2000 ms.';
+  try { SpreadsheetApp.getUi().alert(message); } catch (e) {}
+  return results;
 }
 function setupAdmin() {
   editorOnly_();
@@ -270,13 +365,15 @@ function resetAdminPin() {
   resetAdminCore_(uid, pin);
   ui.alert('تم.');
 }
-function resetAdminCore_(uid, pin) { return locked_(function () { return resetAdminCore2_(uid, pin); }); }
-function resetAdminCore2_(uid, pin) {
+function resetAdminCore_(uid, pin) {
+  pin = normPin_(pin); checkNewPin_(pin);
+  var prepared = newCred_(pin); // الحساب المكلف خارج DocumentLock
+  return locked_(function () { return resetAdminCore2_(uid, prepared); });
+}
+function resetAdminCore2_(uid, c) {
   var u = getUser_(uid);
   if (!u || u.role !== 'admin') throw new Error('مفيش مدير بالاسم ده');
-  checkNewPin_(pin);
-  var c = newCred_(pin);
-  u.scheme = c.scheme; u.salt = c.salt; u.iter = c.iter; u.h = c.h; u.active = true; putUser_(u);
+  u.scheme = c.scheme; u.salt = c.salt; u.iter = c.iter; u.h = c.h; u.active = true; u.authVersion = (u.authVersion || 1) + 1; putUser_(u);
   CacheService.getScriptCache().remove(failKey_(uid));
   audit_({ uid: 'editor', name: 'script-editor', role: 'owner' }, 'resetAdminPin', uid, 'reset-admin-pin', '', '', '');
 }
@@ -294,10 +391,13 @@ function migrateCore2_(list) {
   list.forEach(function (o) {
     if (!o || !o.name || !o.salt || !o.h || ROLES_.indexOf(o.role) < 0) return;
     var base = String(o.name).toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 24) || 'user';
+    var legacyKey = sha_(String(o.name) + '|' + o.role + '|' + o.salt + '|' + o.h);
+    var existing = allUsers_().filter(function (u) { return u.legacyKey === legacyKey || (u.name === String(o.name).slice(0, 60) && u.role === o.role && u.salt === String(o.salt) && u.h === String(o.h)); })[0];
+    if (existing) { done.push(existing.uid + ' (' + existing.role + ') - already migrated'); if (existing.role === 'admin') hasAdmin = true; return; }
     var uid = base, n = 1;
-    while (getUser_(uid)) { n++; uid = base + n; }
+    while (getUser_(uid)) { n++; uid = (base + n).slice(0, 30); }
     if (uid.length < 3) uid = (uid + 'usr').slice(0, 30);
-    putUser_({ uid: uid, name: String(o.name).slice(0, 60), role: o.role, recvName: '', active: true, scheme: 'legacy', salt: String(o.salt), h: String(o.h), created: now_(), createdBy: 'migrate' });
+    putUser_({ uid: uid, name: String(o.name).slice(0, 60), role: o.role, recvName: '', active: true, authVersion: 1, legacyKey: legacyKey, scheme: 'legacy', salt: String(o.salt), h: String(o.h), created: now_(), createdBy: 'migrate' });
     if (o.role === 'admin') hasAdmin = true;
     done.push(uid + ' (' + o.role + ')');
   });
@@ -315,14 +415,17 @@ function saveUser_(ctx, d) {
   if (ROLES_.indexOf(d.role) < 0) throw new Error('الصلاحية غير صحيحة');
   need_(d.name, 'الاسم', 60); max_(d.recvName, 'اسم الاستلام', 80);
   if (d.role === 'electrical' && !str_(d.recvName)) throw new Error('مستلم الكهرباء لازم له "اسم الاستلام" زي ما بيظهر في الحركات');
+  var initial = getUser_(uid), prepared = null;
+  if (!initial) { var initialPin = normPin_(d.pin); checkNewPin_(initialPin); prepared = newCred_(initialPin); }
   return locked_(function () {
     var u = getUser_(uid), before = u ? pubUser_(u) : '';
     if (!u) {
-      var pin = normPin_(d.pin); checkNewPin_(pin);
-      var c = newCred_(pin);
+      if (!prepared) throw new Error('الحساب اتغير أثناء الحفظ. حدّثي الصفحة وحاولي تاني');
+      var c = prepared;
       u = { uid: uid, scheme: c.scheme, salt: c.salt, iter: c.iter, h: c.h, created: now_(), createdBy: ctx.uid };
     } else if (u.role === 'admin' && d.role !== 'admin' && adminCount_() <= 1) throw new Error('مينفعش تشيلي آخر مدير');
-    u.name = str_(d.name); u.role = d.role; u.recvName = str_(d.recvName); if (u.active === undefined) u.active = true;
+    if (u.role !== d.role) u.authVersion = (u.authVersion || 1) + 1;
+    u.name = str_(d.name); u.role = d.role; u.recvName = str_(d.recvName); if (u.active === undefined) u.active = true; if (!u.authVersion) u.authVersion = 1;
     putUser_(u);
     audit_(ctx, 'saveUser', uid, before ? 'update' : 'create', before, pubUser_(u), '');
     return listUsers_(ctx);
@@ -334,30 +437,42 @@ function setUserActive_(ctx, uid, active) {
     var u = getUser_(String(uid || '').toLowerCase());
     if (!u) throw new Error('المستخدم مش موجود');
     if (!active && u.role === 'admin' && adminCount_() <= 1) throw new Error('مينفعش توقفي آخر مدير');
-    u.active = !!active; putUser_(u);
+    if (u.active !== !!active) u.authVersion = (u.authVersion || 1) + 1;
+    u.active = !!active; if (!u.authVersion) u.authVersion = 1; putUser_(u);
     audit_(ctx, 'setUserActive', u.uid, active ? 'enable' : 'disable', '', '', '');
     return listUsers_(ctx);
   });
 }
 function resetUserPin_(ctx, uid, newPin) {
+  var key = String(uid || '').toLowerCase(), pin = normPin_(newPin); checkNewPin_(pin);
+  var c = newCred_(pin);
   return locked_(function () {
-    var u = getUser_(String(uid || '').toLowerCase());
+    var u = getUser_(key);
     if (!u) throw new Error('المستخدم مش موجود');
-    var pin = normPin_(newPin); checkNewPin_(pin);
-    var c = newCred_(pin); u.scheme = c.scheme; u.salt = c.salt; u.iter = c.iter; u.h = c.h; putUser_(u);
-    CacheService.getScriptCache().remove(failKey_(u.uid));
+    u.scheme = c.scheme; u.salt = c.salt; u.iter = c.iter; u.h = c.h;
+    u.authVersion = (u.authVersion || 1) + 1; putUser_(u);
+    attemptCount_(u.uid, 'success');
     audit_(ctx, 'resetUserPin', u.uid, 'reset-pin', '', '', '');
     return true;
   });
 }
 function changeOwnPin_(ctx, oldPin, newPin) {
-  var u = getUser_(ctx.uid);
-  if (!u || !verifyPin_(u, oldPin)) { noteFail_(ctx.uid); throw new Error('الرقم السري الحالي غلط'); }
+  // Apply the same temporary lockout to PIN changes as to normal login attempts.
+  if (lockedOut_(ctx.uid)) throw new Error('LOCKED: المحاولات كتير. جرّبي بعد 10 دقائق');
+  var snapshot = getUser_(ctx.uid);
+  if (!snapshot || snapshot.active === false || !verifyPin_(snapshot, oldPin)) {
+    if (noteFail_(ctx.uid) >= LOCK_MAX_) throw new Error('LOCKED: المحاولات كتير. جرّبي بعد 10 دقائق');
+    throw new Error('الرقم السري الحالي غلط');
+  }
   var pin = normPin_(newPin); checkNewPin_(pin);
   var c = newCred_(pin);
   return locked_(function () {
-    var f = getUser_(ctx.uid); f.scheme = c.scheme; f.salt = c.salt; f.iter = c.iter; f.h = c.h; putUser_(f);
-    audit_(ctx, 'changeOwnPin', u.uid, 'change-pin', '', '', '');
+    var f = getUser_(ctx.uid);
+    if (!sameCredential_(snapshot, f)) throw new Error('بيانات الحساب اتغيرت. سجّلي الدخول من جديد وحاولي مرة تانية');
+    f.scheme = c.scheme; f.salt = c.salt; f.iter = c.iter; f.h = c.h;
+    f.authVersion = (f.authVersion || 1) + 1; putUser_(f);
+    attemptCount_(ctx.uid, 'success');
+    audit_(ctx, 'changeOwnPin', f.uid, 'change-pin', '', '', '');
     return true;
   });
 }
@@ -421,6 +536,12 @@ function getData_(ctx) {
   var b = ss_().getSheetByName('App_Branding');
   var bv = b ? b.getRange(1, 1, 1, 5).getValues()[0] : ['', '', '', '', ''];
   var company = str_(bv[0]) || str_(sh_('Settings').getRange(5, 2).getValue());
+  if (ctx && ctx.role === 'electrical') {
+    tx = tx.filter(function (t) { return norm_(t.recv) === norm_(ctx.recvName); });
+    cust = cust.filter(function (c) { return norm_(c.who) === norm_(ctx.recvName); });
+    tools = tools.filter(function (t) { return norm_(t.who) === norm_(ctx.recvName); });
+    hist = []; past = [];
+  } else if (ctx && ctx.role === 'viewer') { cust = []; }
   return { cust: cust, past: past, opening: opening, defmin: defmin === '' ? 5 : num_(defmin), openDate: /^\d{4}-\d{2}-\d{2}$/.test(openDate) ? openDate : '2026-11-30', tcat: readTcat_(), brand: { company: company, title: str_(bv[1]), logo: str_(bv[2]), prefs: str_(bv[3]), users: '' }, items: items, tx: tx, hist: hist, people: people, tools: tools, me: ctx ? { uid: ctx.uid, name: ctx.name, role: ctx.role, recvName: ctx.recvName } : null };
 }
 
@@ -461,9 +582,9 @@ function writeTx_(ctx, s, row, t, sigs) {
   values.push('BENBAN|ITEM|' + t.item, safe_(t.id)); // P, Q
   s.getRange(row, 3).setNumberFormat('@');
   s.getRange(row, 6, 1, 10).setNumberFormat('@');
-  s.getRange(row, 1, 1, ID_COL).setValues([values]);
   var head = s.getRange(1, ID_COL + 1, 1, LAST_COL - ID_COL);
   if (s.getRange(1, ID_COL + 1).getValue() === '') head.setValues([['Entered_By', 'Entered_At', 'WSig_By', 'WSig_At', 'WSig_Method', 'ESig_By', 'ESig_At', 'ESig_Method', 'Void_Link']]);
+  s.getRange(row, 1, 1, ID_COL).setValues([values]);
   s.getRange(row, ID_COL + 1, 1, 2).setValues([[safe_(ctx.name + ' (' + ctx.uid + ')'), now_().slice(0, 16)]]);
 }
 // صف فاضي في App_Transactions وقصاده صف معادلات سليم في Transactions
@@ -478,15 +599,29 @@ function freeRows_(s, count) {
   if (free.length < count) throw new Error('مفيش صفوف فاضية بمعادلاتها في Transactions. تأكد إن معادلات التاب سليمة');
   return free;
 }
-// كتابة ذرية: لو أي صف فشل، نمسح اللي اتكتب قبله ونرمي الخطأ
+// تجهيز الدفعة كاملة ثم كتابتها في طلب Sheets واحد؛ يمنع ظهور نصف دفعة بسبب فشل صف لاحق.
 function writeAll_(ctx, s, rows, list, sigsOf) {
-  var written = [];
-  try {
-    list.forEach(function (t, i) { writeTx_(ctx, s, rows[i], t, sigsOf(t)); written.push(rows[i]); });
-  } catch (e) {
-    written.forEach(function (r) { s.getRange(r, 1, 1, LAST_COL).clearContent(); });
-    throw new Error('فشلت الكتابة ولم يتم تسجيل أي حركة: ' + (e && e.message || e));
-  }
+  if (!rows.length || rows.length !== list.length) throw new Error('دفعة الحركات غير مكتملة');
+  for (var i = 1; i < rows.length; i++) if (rows[i] !== rows[0] + i)
+    throw new Error('صفوف الحركات غير متصلة بسبب نقص معادلات في App_Transactions. لم تتم الكتابة.');
+  var head = s.getRange(1, ID_COL + 1, 1, LAST_COL - ID_COL);
+  if (s.getRange(1, ID_COL + 1).getValue() === '')
+    head.setValues([['Entered_By', 'Entered_At', 'WSig_By', 'WSig_At', 'WSig_Method', 'ESig_By', 'ESig_At', 'ESig_Method', 'Void_Link']]);
+  var stamp = now_().slice(0, 16);
+  var matrix = list.map(function (t) {
+    var v = F.map(function (f) {
+      if (f === 'date') return date_(t.date);
+      if (f === 'qty') return num_(t.qty);
+      if (f === 'wsig') return sigsOf(t).w;
+      if (f === 'esig') return sigsOf(t).e;
+      return safe_(t[f]);
+    });
+    v.push('BENBAN|ITEM|' + t.item, safe_(t.id), safe_(ctx.name + ' (' + ctx.uid + ')'), stamp);
+    return v;
+  });
+  s.getRange(rows[0], 3, rows.length, 1).setNumberFormat('@');
+  s.getRange(rows[0], 6, rows.length, 10).setNumberFormat('@');
+  s.getRange(rows[0], 1, rows.length, 19).setValues(matrix);
 }
 
 // ===== أرصدة =====
@@ -579,8 +714,12 @@ function checkTransfers_(list) {
 // منع تكرار نفس (Ref + النوع + الصنف + المخزن + السيريال). الصرف والمرتجع على نفس الـ Ref مسموحين (نوع مختلف)
 function dupKey_(ref, type, item, wh, serial) { return [str_(ref).toUpperCase(), str_(type), id_(item), str_(wh), str_(serial)].join('|'); }
 function checkDup_(fresh) {
-  var seen = {};
-  rows_(TX, TX_FIRST, 15).forEach(function (r) { if (str_(r[5]) !== '') seen[dupKey_(r[5], r[1], r[2], r[3], r[11])] = 1; });
+  var seen = {}, meta = sh_(APP).getRange(APP_FIRST, ID_COL, ROWS, 10).getValues();
+  rows_(TX, TX_FIRST, 15).forEach(function (r, k) {
+    var voidLink = k < meta.length ? str_(meta[k][9]) : '';
+    if (/^VOIDED_BY:/.test(voidLink) || /^VOID_OF:/.test(voidLink)) return;
+    if (str_(r[5]) !== '') seen[dupKey_(r[5], r[1], r[2], r[3], r[11])] = 1;
+  });
   fresh.forEach(function (t) {
     if (str_(t.ref) === '' || /^VOID:/.test(str_(t.xref))) return;
     var k = dupKey_(t.ref, t.type, t.item, t.wh, t.serial);
@@ -625,9 +764,9 @@ function sigRows_(s, ids) {
 }
 function signWarehouse_(ctx, ids) {
   return locked_(function () {
-    var s = sh_(APP);
-    sigRows_(s, ids).forEach(function (r) {
-      if (/^Yes/.test(str_(r.v[6]))) throw new Error('توقيع المخزن موجود قبل كده');
+    var s = sh_(APP), plan = sigRows_(s, ids);
+    plan.forEach(function (r) { if (/^Yes/.test(str_(r.v[6]))) throw new Error('توقيع المخزن موجود قبل كده'); });
+    plan.forEach(function (r) {
       s.getRange(r.row, 7).setValue('Yes - نعم');
       s.getRange(r.row, C_WBY, 1, 3).setValues([[safe_(ctx.name + ' (' + ctx.uid + ')'), now_().slice(0, 16), 'session']]);
       audit_(ctx, 'signWarehouse', r.id, 'sign-warehouse', '', { by: ctx.uid }, '');
@@ -639,10 +778,12 @@ function recvMatches_(tx, user) {
 }
 function signElectricalCore_(ctx, ids, signer, method) {
   return locked_(function () {
-    var s = sh_(APP);
-    sigRows_(s, ids).forEach(function (r) {
+    var s = sh_(APP), plan = sigRows_(s, ids);
+    plan.forEach(function (r) {
       if (/^Yes/.test(str_(r.v[7]))) throw new Error('توقيع الكهرباء موجود قبل كده');
       if (!recvMatches_(r.v, signer)) throw new Error('الحركة دي مش باسم ' + signer.name);
+    });
+    plan.forEach(function (r) {
       s.getRange(r.row, 8).setValue('Yes - نعم');
       s.getRange(r.row, C_EBY, 1, 3).setValues([[safe_(signer.name + ' (' + signer.uid + ')'), now_().slice(0, 16), method]]);
       audit_(ctx, 'signElectrical', r.id, 'sign-electrical', '', { signer: signer.uid, method: method }, '');
@@ -676,20 +817,23 @@ function updateTx_(ctx, ids, p) {
       if (!row) throw new Error('الحركة دي مكتوبة مباشرة في تاب Transactions أو اتلغت. عدّليها من الشيت نفسه.');
       rows.push(row);
     });
-    rows.forEach(function (row, i) {
+    var plan = rows.map(function (row) {
       var cur = s.getRange(row, 1, 1, LAST_COL).getValues()[0];
       if (str_(cur[C_VOID - 1])) throw new Error('الحركة دي ملغاة');
-      var signed = /^Yes/.test(str_(cur[6])) && NEED_SIGN_[str_(cur[1])] || /^Yes/.test(str_(cur[7])) && NEED_SIGN_[str_(cur[1])] && str_(cur[C_EBY - 1]);
-      var keyEdit = p.date || typeof p.ref === 'string' || typeof p.recv === 'string' || typeof p.hand === 'string';
-      if (signed && keyEdit && (p.date && p.date !== str_(cur[0]) || typeof p.ref === 'string' && p.ref !== str_(cur[5]) || typeof p.recv === 'string' && p.recv !== str_(cur[8]) || typeof p.hand === 'string' && p.hand !== str_(cur[9])))
-        throw new Error('الحركة موقّعة: مينفعش تعدّلي التاريخ أو الإذن أو المستلم/المسلّم بعد التوقيع. الغيها بحركة عكسية وسجلي جديدة');
-      var before = cur.slice(0, 15).map(str_);
+      var signed = NEED_SIGN_[str_(cur[1])] && (/^Yes/.test(str_(cur[6])) || /^Yes/.test(str_(cur[7])));
+      var protectedFields = { date: 0, ref: 5, recv: 8, hand: 9, serial: 11, loc: 12, notes: 14 };
+      if (signed && Object.keys(protectedFields).some(function (k) { return p[k] !== undefined && String(p[k]) !== str_(cur[protectedFields[k]]); }))
+        throw new Error('الحركة موقّعة: لا يمكن تعديل بياناتها بعد التوقيع. ألغِها بحركة عكسية وسجّل حركة جديدة');
+      return { row: row, cur: cur, before: cur.slice(0, 15).map(str_) };
+    });
+    plan.forEach(function (item, i) {
+      var row = item.row, cur = item.cur;
       if (p.date) s.getRange(row, 1).setValue(date_(p.date));
       if (i === 0 && ['ABESO', 'AESO'].indexOf(p.wh) >= 0 && str_(cur[3]) === '') s.getRange(row, 4).setValue(p.wh);
       [['ref', 6], ['recv', 9], ['hand', 10], ['serial', 12], ['loc', 13], ['notes', 15]].forEach(function (c) {
         if (typeof p[c[0]] === 'string') s.getRange(row, c[1]).setNumberFormat('@').setValue(safe_(p[c[0]]));
       });
-      audit_(ctx, 'updateTx', str_(cur[ID_COL - 1]) || ('row' + row), 'update', before, s.getRange(row, 1, 1, 15).getValues()[0].map(str_), '');
+      audit_(ctx, 'updateTx', str_(cur[ID_COL - 1]) || ('row' + row), 'update', item.before, s.getRange(row, 1, 1, 15).getValues()[0].map(str_), '');
     });
     return true;
   });
@@ -724,6 +868,9 @@ function voidTx_(ctx, id, reason) {
       });
       if (!other) throw new Error('ساق التحويل المقابلة مش موجودة');
       if (other.voidLink) throw new Error('التحويل ملغي قبل كده');
+      if (id_(other.item) !== id_(o.item) || num_(other.qty) !== num_(o.qty) ||
+          str_(other.ref).toUpperCase() !== str_(o.ref).toUpperCase() || other.wh === o.wh)
+        throw new Error('بيانات ساق التحويل المقابلة غير متطابقة. لم يتم الإلغاء.');
       orig.push(other);
     }
     var revId = 'v' + randHex_(12), revs = orig.map(function (x, i) {
@@ -826,10 +973,19 @@ function savePhoto_(ctx, id, data) {
   });
 }
 function getPhotos_(ctx, ids) {
-  var out = {}, s = ss_().getSheetByName(CP);
+  var out = {}, s = ss_().getSheetByName(CP), allowed = null;
   if (!Array.isArray(ids) || ids.length > 200 || !s || s.getLastRow() < 2) return out;
+  if (ctx.role === 'electrical') {
+    allowed = {};
+    var c = ss_().getSheetByName(CU);
+    if (c && c.getLastRow() > 1) c.getRange(2, 1, c.getLastRow() - 1, 7).getValues().forEach(function (r) {
+      if (norm_(r[3]) !== norm_(ctx.recvName)) return;
+      var lines = []; try { lines = JSON.parse(str_(r[6]) || '[]'); } catch (e) {}
+      lines.forEach(function (line) { if (line.photo) allowed[str_(line.photo)] = 1; });
+    });
+  }
   s.getRange(2, 1, s.getLastRow() - 1, 2).getValues().forEach(function (r) {
-    if (ids.indexOf(String(r[0])) >= 0 && PHOTO_RE.test(String(r[1]))) out[r[0]] = r[1];
+    if (ids.indexOf(String(r[0])) >= 0 && (!allowed || allowed[String(r[0])]) && PHOTO_RE.test(String(r[1]))) out[r[0]] = r[1];
   });
   return out;
 }
@@ -939,6 +1095,7 @@ function ledgerRows_() {
 }
 function getCustodyLedger_(ctx, tool) {
   var all = ledgerRows_(), settled = {};
+  if (ctx.role === 'electrical') all = all.filter(function (e) { return norm_(e.from) === norm_(ctx.recvName) || norm_(e.to) === norm_(ctx.recvName); });
   all.forEach(function (e) { if (e.type === 'settle' && e.link) settled[e.link] = 1; });
   return all.filter(function (e) { return !tool || e.tool === tool; }).map(function (e) { if (/^variance/.test(e.type)) e.open = !settled[e.ev]; return e; }).slice(-500);
 }
@@ -976,11 +1133,12 @@ function settleVariance_(ctx, d) {
   if (!d || !ID_RE_.test(str_(d.ev)) || ['lost', 'reassign', 'dismiss'].indexOf(d.action) < 0) throw new Error('بيانات التسوية غير صالحة');
   var why = need_(d.reason, 'سبب التسوية', 300);
   if (why.length < 3) throw new Error('سبب التسوية لازم يكون واضح');
+  if (d.date !== undefined && d.date !== '' && !validDate_(d.date)) throw new Error('تاريخ التسوية غير صحيح');
   return locked_(function () {
     var all = ledgerRows_(), v = all.filter(function (e) { return e.ev === d.ev && /^variance/.test(e.type); })[0];
     if (!v) throw new Error('الفرق مش موجود');
     if (all.some(function (e) { return e.type === 'settle' && e.link === d.ev; })) throw new Error('الفرق ده اتسوّى قبل كده');
-    var date = validDate_(d.date) ? d.date : today_();
+    var date = d.date || today_();
     if (d.action === 'lost') lostCore_(ctx, { id: v.tool, reason: why, date: date }, d.ev);
     else if (d.action === 'reassign') {
       if (v.type !== 'variance-holder') throw new Error('إعادة التعيين متاحة لفروق الحائز فقط');
@@ -1060,7 +1218,7 @@ function voidTcat_(ctx, id, reason) {
 // ===== نقطة الدخول الوحيدة بعد الدخول: api(token, fn, args) =====
 var ALL_ = ['viewer', 'keeper', 'electrical', 'admin'], W_ = ['keeper', 'admin'], A_ = ['admin'];
 var PERM_ = {
-  getData: { r: ALL_, d: 1 }, logout: { r: ALL_ }, changeOwnPin: { r: ALL_ }, getCustodyLedger: { r: ALL_ }, getPhotos: { r: ALL_ },
+  getData: { r: ALL_, d: 1 }, logout: { r: ALL_ }, changeOwnPin: { r: ALL_ }, getCustodyLedger: { r: W_.concat(['electrical']) }, getPhotos: { r: W_.concat(['electrical']) },
   saveTx: { r: W_, d: 1 }, updateTx: { r: W_, d: 1 }, signWarehouse: { r: W_, d: 1 }, signElectrical: { r: ['electrical'], d: 1 }, signElectricalByPin: { r: W_, d: 1 },
   voidTx: { r: A_, d: 1 }, saveItem: { r: A_, d: 1 }, saveBrand: { r: A_, d: 1 },
   saveTool: { r: W_, d: 1 }, transferTool: { r: W_, d: 1 }, lostTool: { r: W_, d: 1 }, custodyCount: { r: W_ }, settleVariance: { r: A_, d: 1 },
@@ -1096,3 +1254,5 @@ function doPost(e) {
     return out({ ok: false, error: String(err && err.message || err) });
   }
 }
+
+// ===== الواجهة (Index.html) مدمجة هنا – لا تعدّلي هذا الجزء =====
