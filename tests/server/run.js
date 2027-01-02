@@ -357,7 +357,7 @@ const byId = (S, id) => S.rows().find(r => r[16] === id);
   });
   await T('12-stock', 'Return for Inspection لا يغيّر المتاح حتى قبل اكتمال التوقيعين (يدخل حاوية الفحص فقط)', () => {
     const S = fresh(); const { t } = savePending(S, 'Return for Inspection'); ok(S.avail('00001', 'ABESO') === 10 && S.bucket('00001', 'ABESO', 'insp') === 1);
-    S.call(S.tok.admin, 'saveTx', [S.tx({ type: 'Return for Inspection', qty: 1, ref: '', recv: 'Ahmed Elec' })]).catch?.(() => 0);
+    S.call(S.tok.admin, 'saveTx', [S.tx({ type: 'Return for Inspection', qty: 1, ref: '', recv: 'Ahmed Elec' })]);
   });
 
   // ---------- وإجمالي ----------
