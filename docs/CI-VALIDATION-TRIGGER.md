@@ -1,0 +1,1 @@
+Temporary CI validation branch marker. This file is not intended for production merge. It exists only to run pull_request checks against warehouse-pro-hardening after the v15 PWA and Android workflow updates.
