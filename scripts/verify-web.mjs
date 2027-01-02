@@ -48,6 +48,45 @@ assert.ok(appPage.includes('const nativeRun = window.google'), 'Apps Script nati
 assert.ok(appPage.includes('function callNative(payload)'), 'Apps Script native RPC wrapper is missing');
 assert.ok(appPage.includes('if(nativeRun) return await callNative(payload)'), 'Apps Script page does not prefer native RPC');
 assert.ok(appPage.includes("const response=await fetch(endpoint"), 'standalone PWA fetch fallback is missing');
+const bridgeScript = [...appPage.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)]
+  .map(match => match[2]).find(script => script.includes('const URL_KEY'));
+assert.ok(bridgeScript, 'v15 API bridge script is missing');
+function runBridgeSmoke(hasNative) {
+  const calls = [];
+  const store = () => {
+    const data = new Map();
+    return { getItem: key => data.get(key) || null, setItem: (key, value) => data.set(key, String(value)), removeItem: key => data.delete(key) };
+  };
+  const local = store(), session = store();
+  const native = hasNative ? {
+    ok: null, no: null,
+    withSuccessHandler(fn) { this.ok = fn; return this; },
+    withFailureHandler(fn) { this.no = fn; return this; },
+    login(uid, pin) { calls.push(['login', uid, pin]); this.ok({ token: 'smoke-token', user: { uid } }); },
+    bootstrap() { calls.push(['bootstrap']); this.ok({ needsSetup: false }); },
+    api(token, fn, args) { calls.push(['api', token, fn, args]); this.ok({ checked: fn }); }
+  } : null;
+  const window = { WP_API_ENDPOINT: 'https://example.invalid/exec', addEventListener() {} };
+  if (native) window.google = { script: { run: native } };
+  const context = {
+    window, localStorage: local, sessionStorage: session, Promise,
+    fetch: async (url, options) => {
+      calls.push(['fetch', url, options.method]);
+      return { json: async () => ({ ok: true, data: { needsSetup: false } }) };
+    }
+  };
+  vm.runInNewContext(bridgeScript, context, { timeout: 1000 });
+  return { window, calls, local, session };
+}
+const gasSmoke = runBridgeSmoke(true);
+await gasSmoke.window.WPApi.bootstrap();
+await gasSmoke.window.WPApi.login('tester', '123456', false);
+await gasSmoke.window.WPApi.call('getData', []);
+assert.deepEqual(gasSmoke.calls.map(call => call[0]), ['bootstrap', 'login', 'api'], 'Apps Script HtmlService must use native RPC');
+assert.equal(gasSmoke.calls[2][1], 'smoke-token', 'native RPC must forward the session token');
+const pwaSmoke = runBridgeSmoke(false);
+await pwaSmoke.window.WPApi.bootstrap();
+assert.equal(pwaSmoke.calls[0][0], 'fetch', 'standalone PWA must retain fetch fallback');
 const policy = appPage.match(/const needSign\s*=\s*t\s*=>\s*([^;]+);/);
 assert.ok(policy, 'v15 signature policy is missing');
 for (const type of ["Issue", "Transfer Out", "Return for Inspection"]) {
